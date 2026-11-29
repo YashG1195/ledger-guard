@@ -62,6 +62,7 @@ export function createApp() {
   app.use('/api/v1/auth', authRoutes);
   app.use('/ledger', ledgerRoutes);
   app.use('/api/v1/ledger', ledgerRoutes);
+  app.use('/analytics', analyticsRoutes);
   app.use('/api/v1/analytics', analyticsRoutes);
 
   // catch unmapped routes

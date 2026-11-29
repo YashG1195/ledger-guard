@@ -1,12 +1,14 @@
 import { Router } from 'express';
-import { authenticate } from '../gateway/authMiddleware.js';
-import { resolveTenant, tenantContext } from '../gateway/tenantMiddleware.js';
+import { authGateway } from '../gateway/auth.middleware.js';
+import { resolveTenant, tenantContext } from '../gateway/tenant.middleware.js';
 import * as ctrl from './analytics.controller.js';
 
 const router = Router();
 
-router.use(authenticate, resolveTenant, tenantContext);
+// Analytics endpoints require authentication and isolated tenant database context
+router.use(authGateway, resolveTenant, tenantContext);
 
+router.get('/usage', ctrl.getUsage);
 router.get('/summary', ctrl.getSummary);
 router.get('/trends', ctrl.getTrends);
 
