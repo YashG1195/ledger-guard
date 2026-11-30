@@ -67,6 +67,11 @@ describe('GET /analytics/usage', () => {
     const UsageEventB = connB.model('UsageEvent');
     await UsageEventA.deleteMany({});
     await UsageEventB.deleteMany({});
+
+    const TenantSettingsA = connA.model('TenantSettings');
+    const TenantSettingsB = connB.model('TenantSettings');
+    await TenantSettingsA.deleteMany({});
+    await TenantSettingsB.deleteMany({});
   });
 
   describe('Validation & Defaults', () => {
@@ -315,6 +320,280 @@ describe('GET /analytics/usage', () => {
       expect(resB.status).toBe(200);
       const indexB = resB.body.data.labels.indexOf('2026-11-26');
       expect(resB.body.data.datasets[0].data[indexB]).toBe(99);
+    });
+  });
+
+  describe('GET /analytics/by-resource', () => {
+    it('groups costs by resource, sorts descending, and computes percentages summing to ~100', async () => {
+      const UsageEventA = connA.model('UsageEvent');
+      const now = new Date('2026-11-28T12:00:00.000Z');
+
+      await UsageEventA.create([
+        { orgId: TENANT_A, resource: 'compute', cost: 5000, timestamp: now }, // $50.00 (50%)
+        { orgId: TENANT_A, resource: 'api_calls', cost: 3000, timestamp: now }, // $30.00 (30%)
+        { orgId: TENANT_A, resource: 'storage', cost: 1500, timestamp: now }, // $15.00 (15%)
+        { orgId: TENANT_A, resource: 'bandwidth', cost: 500, timestamp: now }, // $5.00 (5%)
+      ]);
+
+      const res = await request(app)
+        .get(`/analytics/by-resource?toDate=${encodeURIComponent(now.toISOString())}`)
+        .set('Authorization', `Bearer ${tokenA}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body.success).toBe(true);
+
+      const { labels, datasets, percentages } = res.body.data;
+
+      // Sorted descending by cost
+      expect(labels).toEqual(['compute', 'api_calls', 'storage', 'bandwidth']);
+      expect(datasets[0].data).toEqual([50, 30, 15, 5]);
+
+      // Check descending sort order
+      for (let i = 1; i < datasets[0].data.length; i += 1) {
+        expect(datasets[0].data[i - 1]).toBeGreaterThanOrEqual(datasets[0].data[i]);
+      }
+
+      // Percentages matching
+      expect(percentages).toEqual([50, 30, 15, 5]);
+
+      // Percentage total sums to 100
+      const totalPct = percentages.reduce((sum, val) => sum + val, 0);
+      expect(Math.round(totalPct)).toBe(100);
+    });
+
+    it('handles realistic non-round percentages that sum to ~100', async () => {
+      const UsageEventA = connA.model('UsageEvent');
+      const now = new Date('2026-11-28T12:00:00.000Z');
+
+      await UsageEventA.create([
+        { orgId: TENANT_A, resource: 'compute', cost: 3333, timestamp: now },
+        { orgId: TENANT_A, resource: 'api_calls', cost: 3333, timestamp: now },
+        { orgId: TENANT_A, resource: 'storage', cost: 3334, timestamp: now },
+      ]);
+
+      const res = await request(app)
+        .get(`/analytics/by-resource?toDate=${encodeURIComponent(now.toISOString())}`)
+        .set('Authorization', `Bearer ${tokenA}`);
+
+      expect(res.status).toBe(200);
+      const { percentages } = res.body.data;
+      const totalPct = percentages.reduce((sum, val) => sum + val, 0);
+      expect(totalPct).toBeCloseTo(100, 1);
+    });
+
+    it('handles 0 spend gracefully without NaN or division by zero', async () => {
+      const res = await request(app)
+        .get('/analytics/by-resource')
+        .set('Authorization', `Bearer ${tokenA}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body.data.labels).toEqual([]);
+      expect(res.body.data.datasets[0].data).toEqual([]);
+      expect(res.body.data.percentages).toEqual([]);
+    });
+
+    it('rejects invalid range query parameter with 400', async () => {
+      const res = await request(app)
+        .get('/analytics/by-resource?range=10d')
+        .set('Authorization', `Bearer ${tokenA}`);
+
+      expect(res.status).toBe(400);
+      expect(res.body.error.code).toBe('VALIDATION_ERROR');
+    });
+
+    it('strictly isolates tenant data and ignores client orgId parameter', async () => {
+      const UsageEventA = connA.model('UsageEvent');
+      const UsageEventB = connB.model('UsageEvent');
+      const now = new Date('2026-11-28T12:00:00.000Z');
+
+      await UsageEventA.create({
+        orgId: TENANT_A,
+        resource: 'compute',
+        cost: 2000,
+        timestamp: now,
+      });
+
+      await UsageEventB.create({
+        orgId: TENANT_B,
+        resource: 'storage',
+        cost: 8000,
+        timestamp: now,
+      });
+
+      // Tenant A attempts to spoof orgId=TENANT_B in query
+      const resA = await request(app)
+        .get(`/analytics/by-resource?orgId=${TENANT_B}`)
+        .set('Authorization', `Bearer ${tokenA}`);
+
+      expect(resA.status).toBe(200);
+      expect(resA.body.data.labels).toEqual(['compute']);
+      expect(resA.body.data.datasets[0].data).toEqual([20]);
+    });
+  });
+
+  describe('GET /analytics/limits', () => {
+    it('returns 0 spend and full remaining budget when no usage exists this month', async () => {
+      const TenantSettingsA = connA.model('TenantSettings');
+      await TenantSettingsA.create({
+        orgId: TENANT_A,
+        monthlyLimit: 50000, // $500.00
+      });
+
+      const res = await request(app)
+        .get('/analytics/limits')
+        .set('Authorization', `Bearer ${tokenA}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body.success).toBe(true);
+      expect(res.body.data).toEqual({
+        spent: 0,
+        limit: 500,
+        remaining: 500,
+        percentUsed: 0,
+      });
+    });
+
+    it('computes current calendar-month spend and remaining allowance accurately', async () => {
+      const TenantSettingsA = connA.model('TenantSettings');
+      const UsageEventA = connA.model('UsageEvent');
+
+      await TenantSettingsA.create({
+        orgId: TENANT_A,
+        monthlyLimit: 50000, // $500.00
+      });
+
+      const now = new Date('2026-11-15T12:00:00.000Z');
+
+      // Spend in current calendar month: 12500 cents ($125.00)
+      await UsageEventA.create([
+        { orgId: TENANT_A, resource: 'compute', cost: 7500, timestamp: new Date('2026-11-05T10:00:00.000Z') },
+        { orgId: TENANT_A, resource: 'api_calls', cost: 5000, timestamp: new Date('2026-11-12T10:00:00.000Z') },
+        // Spend in previous month (October) - must NOT be included
+        { orgId: TENANT_A, resource: 'storage', cost: 9999, timestamp: new Date('2026-10-25T10:00:00.000Z') },
+      ]);
+
+      const res = await request(app)
+        .get(`/analytics/limits?toDate=${encodeURIComponent(now.toISOString())}`)
+        .set('Authorization', `Bearer ${tokenA}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body.data).toEqual({
+        spent: 125,
+        limit: 500,
+        remaining: 375,
+        percentUsed: 25,
+      });
+    });
+
+    it('handles over-limit spend: remaining is 0 and percentUsed reflects overage', async () => {
+      const TenantSettingsA = connA.model('TenantSettings');
+      const UsageEventA = connA.model('UsageEvent');
+
+      await TenantSettingsA.create({
+        orgId: TENANT_A,
+        monthlyLimit: 40000, // $400.00
+      });
+
+      const now = new Date('2026-11-20T12:00:00.000Z');
+
+      // Spend is $600.00 (exceeds $400.00 limit)
+      await UsageEventA.create({
+        orgId: TENANT_A,
+        resource: 'compute',
+        cost: 60000,
+        timestamp: new Date('2026-11-10T10:00:00.000Z'),
+      });
+
+      const res = await request(app)
+        .get(`/analytics/limits?toDate=${encodeURIComponent(now.toISOString())}`)
+        .set('Authorization', `Bearer ${tokenA}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body.data).toEqual({
+        spent: 600,
+        limit: 400,
+        remaining: 0,
+        percentUsed: 150,
+      });
+    });
+
+    it('handles no limit configured and avoids division by zero', async () => {
+      const UsageEventA = connA.model('UsageEvent');
+      const now = new Date('2026-11-20T12:00:00.000Z');
+
+      // No TenantSettings record exists for TENANT_A
+      await UsageEventA.create({
+        orgId: TENANT_A,
+        resource: 'api_calls',
+        cost: 3500, // $35.00
+        timestamp: new Date('2026-11-10T10:00:00.000Z'),
+      });
+
+      const res = await request(app)
+        .get(`/analytics/limits?toDate=${encodeURIComponent(now.toISOString())}`)
+        .set('Authorization', `Bearer ${tokenA}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body.data).toEqual({
+        spent: 35,
+        limit: null,
+        remaining: null,
+        percentUsed: 0,
+      });
+    });
+
+    it('handles monthlyLimit configured as 0 and avoids division by zero', async () => {
+      const TenantSettingsA = connA.model('TenantSettings');
+      const UsageEventA = connA.model('UsageEvent');
+      const now = new Date('2026-11-20T12:00:00.000Z');
+
+      await TenantSettingsA.create({
+        orgId: TENANT_A,
+        monthlyLimit: 0,
+      });
+
+      await UsageEventA.create({
+        orgId: TENANT_A,
+        resource: 'storage',
+        cost: 1500,
+        timestamp: new Date('2026-11-10T10:00:00.000Z'),
+      });
+
+      const res = await request(app)
+        .get(`/analytics/limits?toDate=${encodeURIComponent(now.toISOString())}`)
+        .set('Authorization', `Bearer ${tokenA}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body.data).toEqual({
+        spent: 15,
+        limit: null,
+        remaining: null,
+        percentUsed: 0,
+      });
+    });
+
+    it('enforces tenant isolation and reads orgId only from verified token', async () => {
+      const TenantSettingsA = connA.model('TenantSettings');
+      const TenantSettingsB = connB.model('TenantSettings');
+      const UsageEventA = connA.model('UsageEvent');
+      const UsageEventB = connB.model('UsageEvent');
+      const now = new Date('2026-11-20T12:00:00.000Z');
+
+      await TenantSettingsA.create({ orgId: TENANT_A, monthlyLimit: 20000 }); // $200
+      await TenantSettingsB.create({ orgId: TENANT_B, monthlyLimit: 80000 }); // $800
+
+      await UsageEventA.create({ orgId: TENANT_A, resource: 'compute', cost: 5000, timestamp: now }); // $50
+      await UsageEventB.create({ orgId: TENANT_B, resource: 'compute', cost: 40000, timestamp: now }); // $400
+
+      // Query as Tenant A with malicious orgId=TENANT_B in query string
+      const resA = await request(app)
+        .get(`/analytics/limits?orgId=${TENANT_B}&toDate=${encodeURIComponent(now.toISOString())}`)
+        .set('Authorization', `Bearer ${tokenA}`);
+
+      expect(resA.status).toBe(200);
+      expect(resA.body.data.limit).toBe(200);
+      expect(resA.body.data.spent).toBe(50);
+      expect(resA.body.data.remaining).toBe(150);
     });
   });
 });

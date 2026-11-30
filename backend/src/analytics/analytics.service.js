@@ -125,6 +125,168 @@ export async function getUsage(tenantId, query, log, db) {
   };
 }
 
+export async function getByResource(tenantId, query, log, db) {
+  log?.info({ tenantId, query }, 'fetching cost by resource breakdown');
+
+  const range = query?.range || '30d';
+  const end = query?.toDate ? new Date(query.toDate) : new Date();
+
+  const matchFilter = { orgId: tenantId };
+  if (range !== 'all') {
+    const days = RANGE_DAYS[range] || 30;
+    const endDay = new Date(
+      Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), end.getUTCDate(), 23, 59, 59, 999)
+    );
+    const startDay = new Date(
+      Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), end.getUTCDate() - (days - 1), 0, 0, 0, 0)
+    );
+    matchFilter.timestamp = { $gte: startDay, $lte: endDay };
+  }
+
+  const UsageEvent =
+    db?.models?.UsageEvent || (typeof db?.model === 'function' ? db.model('UsageEvent') : null);
+
+  let results = [];
+  if (UsageEvent) {
+    results = await UsageEvent.aggregate([
+      {
+        $match: matchFilter,
+      },
+      {
+        $group: {
+          _id: '$resource',
+          totalCost: { $sum: '$cost' },
+          count: { $sum: 1 },
+        },
+      },
+      {
+        $setWindowFields: {
+          output: {
+            totalOverallCost: {
+              $sum: '$totalCost',
+              window: {
+                documents: ['unbounded', 'unbounded'],
+              },
+            },
+          },
+        },
+      },
+      {
+        $project: {
+          resource: '$_id',
+          totalCost: 1,
+          totalOverallCost: 1,
+          percentage: {
+            $cond: [
+              { $gt: ['$totalOverallCost', 0] },
+              {
+                $round: [
+                  {
+                    $multiply: [
+                      { $divide: ['$totalCost', '$totalOverallCost'] },
+                      100,
+                    ],
+                  },
+                  2,
+                ],
+              },
+              0,
+            ],
+          },
+        },
+      },
+      {
+        $sort: { totalCost: -1 },
+      },
+    ]);
+  }
+
+  const labels = [];
+  const data = [];
+  const percentages = [];
+
+  for (const row of results) {
+    labels.push(row.resource);
+    // Cost in cents converted to major currency units
+    const costDollars = Math.round(row.totalCost) / 100;
+    data.push(costDollars);
+    percentages.push(row.percentage);
+  }
+
+  return {
+    labels,
+    datasets: [
+      {
+        label: 'Cost by Resource',
+        data,
+        percentages,
+      },
+    ],
+    percentages,
+  };
+}
+
+export async function getLimits(tenantId, query, log, db) {
+  log?.info({ tenantId, query }, 'fetching tenant limit status');
+
+  const now = query?.toDate ? new Date(query.toDate) : new Date();
+  const startOfMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1, 0, 0, 0, 0));
+  const endOfMonth = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0, 23, 59, 59, 999)
+  );
+
+  const UsageEvent =
+    db?.models?.UsageEvent || (typeof db?.model === 'function' ? db.model('UsageEvent') : null);
+  const TenantSettings =
+    db?.models?.TenantSettings ||
+    (typeof db?.model === 'function' ? db.model('TenantSettings') : null);
+
+  let spentCents = 0;
+  if (UsageEvent) {
+    const spendAgg = await UsageEvent.aggregate([
+      {
+        $match: {
+          orgId: tenantId,
+          timestamp: {
+            $gte: startOfMonth,
+            $lte: endOfMonth,
+          },
+        },
+      },
+      {
+        $group: {
+          _id: null,
+          totalSpent: { $sum: '$cost' },
+        },
+      },
+    ]);
+    spentCents = spendAgg[0]?.totalSpent || 0;
+  }
+
+  let settings = null;
+  if (TenantSettings) {
+    settings = await TenantSettings.findOne({ orgId: tenantId }).lean();
+  }
+
+  const spent = Math.round(spentCents) / 100;
+  let limit = null;
+  let remaining = null;
+  let percentUsed = 0;
+
+  if (settings && typeof settings.monthlyLimit === 'number' && settings.monthlyLimit > 0) {
+    limit = Math.round(settings.monthlyLimit) / 100;
+    remaining = Math.max(0, Number((limit - spent).toFixed(2)));
+    percentUsed = Number(((spent / limit) * 100).toFixed(2));
+  }
+
+  return {
+    spent,
+    limit,
+    remaining,
+    percentUsed,
+  };
+}
+
 export async function getSummary(tenantId, query, log, db) {
   log?.info({ tenantId, query }, 'fetching ledger summary');
   if (db?.models?.Transaction) {
