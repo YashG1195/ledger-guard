@@ -16,6 +16,18 @@ export const limitsQuerySchema = z.object({
   toDate: z.string().optional(),
 });
 
+export const recordUsageSchema = z.object({
+  resource: z
+    .string({ required_error: 'resource is required' })
+    .trim()
+    .min(1, 'resource cannot be empty'),
+  cost: z
+    .number({ required_error: 'cost is required' })
+    .int('cost must be an integer in cents')
+    .min(0, 'cost cannot be negative'),
+  timestamp: z.union([z.string().datetime(), z.date()]).optional(),
+});
+
 export function validateUsageQuery(data) {
   const result = usageQuerySchema.safeParse(data);
   if (!result.success) {
@@ -36,6 +48,14 @@ export function validateLimitsQuery(data) {
   const result = limitsQuerySchema.safeParse(data);
   if (!result.success) {
     throw new ValidationError('Invalid query parameters', result.error.flatten().fieldErrors);
+  }
+  return result.data;
+}
+
+export function validateRecordUsage(data) {
+  const result = recordUsageSchema.safeParse(data);
+  if (!result.success) {
+    throw new ValidationError('Invalid usage payload', result.error.flatten().fieldErrors);
   }
   return result.data;
 }

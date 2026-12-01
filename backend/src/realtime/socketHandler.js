@@ -59,3 +59,9 @@ export function emitTransactionUpdate(tenantId, payload) {
   if (!io || !tenantId) return;
   emitToTenant(io, tenantId, 'transaction:update', payload);
 }
+
+export function emitUsageUpdate(tenantId, payload) {
+  const io = ioInstance;
+  if (!io || !tenantId) return;
+  emitToTenant(io, tenantId, 'usage:update', payload);
+}

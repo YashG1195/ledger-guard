@@ -1,41 +1,45 @@
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { sendSuccess } from '../utils/response.js';
 import * as analyticsService from './analytics.service.js';
+import { withAnalyticsCache } from './analytics.cache.js';
 import {
   validateUsageQuery,
   validateByResourceQuery,
   validateLimitsQuery,
+  validateRecordUsage,
 } from './analytics.schemas.js';
 
-export const getUsage = asyncHandler(async (req, res) => {
+export const getUsage = withAnalyticsCache('usage', async (req) => {
   const query = validateUsageQuery(req.query);
   const tenantId = req.tenant?.orgId || req.tenantId;
-  const result = await analyticsService.getUsage(tenantId, query, req.log, req.db);
-  sendSuccess(res, result);
+  return analyticsService.getUsage(tenantId, query, req.log, req.db);
 });
 
-export const getByResource = asyncHandler(async (req, res) => {
+export const getByResource = withAnalyticsCache('by-resource', async (req) => {
   const query = validateByResourceQuery(req.query);
-  // Strict tenant isolation: orgId derived solely from verified token
   const tenantId = req.tenant.orgId;
-  const result = await analyticsService.getByResource(tenantId, query, req.log, req.db);
-  sendSuccess(res, result);
+  return analyticsService.getByResource(tenantId, query, req.log, req.db);
 });
 
-export const getLimits = asyncHandler(async (req, res) => {
+export const getLimits = withAnalyticsCache('limits', async (req) => {
   const query = validateLimitsQuery(req.query);
-  // Strict tenant isolation: orgId derived solely from verified token
   const tenantId = req.tenant.orgId;
-  const result = await analyticsService.getLimits(tenantId, query, req.log, req.db);
-  sendSuccess(res, result);
+  return analyticsService.getLimits(tenantId, query, req.log, req.db);
 });
 
-export const getSummary = asyncHandler(async (req, res) => {
-  const result = await analyticsService.getSummary(req.tenantId, req.query, req.log, req.db);
-  sendSuccess(res, result);
+export const getSummary = withAnalyticsCache('summary', async (req) => {
+  const tenantId = req.tenant?.orgId || req.tenantId;
+  return analyticsService.getSummary(tenantId, req.query, req.log, req.db);
 });
 
-export const getTrends = asyncHandler(async (req, res) => {
-  const result = await analyticsService.getTrends(req.tenantId, req.query, req.log, req.db);
-  sendSuccess(res, result);
+export const getTrends = withAnalyticsCache('trends', async (req) => {
+  const tenantId = req.tenant?.orgId || req.tenantId;
+  return analyticsService.getTrends(tenantId, req.query, req.log, req.db);
+});
+
+export const recordUsage = asyncHandler(async (req, res) => {
+  const payload = validateRecordUsage(req.body);
+  const tenantId = req.tenant.orgId;
+  const result = await analyticsService.recordUsage(tenantId, payload, req.log, req.db);
+  sendSuccess(res, result, 201);
 });

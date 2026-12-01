@@ -9,6 +9,7 @@ const router = Router();
 router.use(authGateway, resolveTenant, tenantContext);
 
 router.get('/usage', ctrl.getUsage);
+router.post('/usage', ctrl.recordUsage);
 router.get('/by-resource', ctrl.getByResource);
 router.get('/limits', ctrl.getLimits);
 router.get('/summary', ctrl.getSummary);

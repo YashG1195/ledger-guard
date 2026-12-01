@@ -1,3 +1,7 @@
+import { getRedis } from '../config/redis.js';
+import { invalidateTenantAnalyticsCache } from './analytics.cache.js';
+import { emitUsageUpdate } from '../realtime/socketHandler.js';
+
 function truncateToBucket(date, granularity) {
   const d = new Date(date);
   if (granularity === 'month') {
@@ -44,6 +48,113 @@ const RANGE_DAYS = {
   '90d': 90,
 };
 
+export function buildUsagePipeline(tenantId, startDay, endDay, granularity) {
+  return [
+    {
+      $match: {
+        orgId: tenantId,
+        timestamp: {
+          $gte: startDay,
+          $lte: endDay,
+        },
+      },
+    },
+    {
+      $group: {
+        _id: {
+          $dateTrunc: {
+            date: '$timestamp',
+            unit: granularity,
+          },
+        },
+        totalCost: { $sum: '$cost' },
+      },
+    },
+    {
+      $sort: { _id: 1 },
+    },
+  ];
+}
+
+export function buildByResourcePipeline(tenantId, startDay, endDay) {
+  const matchFilter = { orgId: tenantId };
+  if (startDay && endDay) {
+    matchFilter.timestamp = { $gte: startDay, $lte: endDay };
+  }
+
+  return [
+    {
+      $match: matchFilter,
+    },
+    {
+      $group: {
+        _id: '$resource',
+        totalCost: { $sum: '$cost' },
+        count: { $sum: 1 },
+      },
+    },
+    {
+      $setWindowFields: {
+        output: {
+          totalOverallCost: {
+            $sum: '$totalCost',
+            window: {
+              documents: ['unbounded', 'unbounded'],
+            },
+          },
+        },
+      },
+    },
+    {
+      $project: {
+        resource: '$_id',
+        totalCost: 1,
+        totalOverallCost: 1,
+        percentage: {
+          $cond: [
+            { $gt: ['$totalOverallCost', 0] },
+            {
+              $round: [
+                {
+                  $multiply: [
+                    { $divide: ['$totalCost', '$totalOverallCost'] },
+                    100,
+                  ],
+                },
+                2,
+              ],
+            },
+            0,
+          ],
+        },
+      },
+    },
+    {
+      $sort: { totalCost: -1 },
+    },
+  ];
+}
+
+export function buildLimitsPipeline(tenantId, startOfMonth, endOfMonth) {
+  return [
+    {
+      $match: {
+        orgId: tenantId,
+        timestamp: {
+          $gte: startOfMonth,
+          $lte: endOfMonth,
+        },
+      },
+    },
+    {
+      $group: {
+        _id: null,
+        totalSpent: { $sum: '$cost' },
+      },
+    },
+  ];
+}
+
 export async function getUsage(tenantId, query, log, db) {
   log?.info({ tenantId, query }, 'fetching usage metrics');
 
@@ -66,31 +177,9 @@ export async function getUsage(tenantId, query, log, db) {
 
   let results = [];
   if (UsageEvent) {
-    results = await UsageEvent.aggregate([
-      {
-        $match: {
-          orgId: tenantId,
-          timestamp: {
-            $gte: startDay,
-            $lte: endDay,
-          },
-        },
-      },
-      {
-        $group: {
-          _id: {
-            $dateTrunc: {
-              date: '$timestamp',
-              unit: granularity,
-            },
-          },
-          totalCost: { $sum: '$cost' },
-        },
-      },
-      {
-        $sort: { _id: 1 },
-      },
-    ]);
+    results = await UsageEvent.aggregate(
+      buildUsagePipeline(tenantId, startDay, endDay, granularity)
+    );
   }
 
   const costMap = new Map();
@@ -131,16 +220,16 @@ export async function getByResource(tenantId, query, log, db) {
   const range = query?.range || '30d';
   const end = query?.toDate ? new Date(query.toDate) : new Date();
 
-  const matchFilter = { orgId: tenantId };
+  let startDay = null;
+  let endDay = null;
   if (range !== 'all') {
     const days = RANGE_DAYS[range] || 30;
-    const endDay = new Date(
+    endDay = new Date(
       Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), end.getUTCDate(), 23, 59, 59, 999)
     );
-    const startDay = new Date(
+    startDay = new Date(
       Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), end.getUTCDate() - (days - 1), 0, 0, 0, 0)
     );
-    matchFilter.timestamp = { $gte: startDay, $lte: endDay };
   }
 
   const UsageEvent =
@@ -148,57 +237,7 @@ export async function getByResource(tenantId, query, log, db) {
 
   let results = [];
   if (UsageEvent) {
-    results = await UsageEvent.aggregate([
-      {
-        $match: matchFilter,
-      },
-      {
-        $group: {
-          _id: '$resource',
-          totalCost: { $sum: '$cost' },
-          count: { $sum: 1 },
-        },
-      },
-      {
-        $setWindowFields: {
-          output: {
-            totalOverallCost: {
-              $sum: '$totalCost',
-              window: {
-                documents: ['unbounded', 'unbounded'],
-              },
-            },
-          },
-        },
-      },
-      {
-        $project: {
-          resource: '$_id',
-          totalCost: 1,
-          totalOverallCost: 1,
-          percentage: {
-            $cond: [
-              { $gt: ['$totalOverallCost', 0] },
-              {
-                $round: [
-                  {
-                    $multiply: [
-                      { $divide: ['$totalCost', '$totalOverallCost'] },
-                      100,
-                    ],
-                  },
-                  2,
-                ],
-              },
-              0,
-            ],
-          },
-        },
-      },
-      {
-        $sort: { totalCost: -1 },
-      },
-    ]);
+    results = await UsageEvent.aggregate(buildByResourcePipeline(tenantId, startDay, endDay));
   }
 
   const labels = [];
@@ -243,23 +282,9 @@ export async function getLimits(tenantId, query, log, db) {
 
   let spentCents = 0;
   if (UsageEvent) {
-    const spendAgg = await UsageEvent.aggregate([
-      {
-        $match: {
-          orgId: tenantId,
-          timestamp: {
-            $gte: startOfMonth,
-            $lte: endOfMonth,
-          },
-        },
-      },
-      {
-        $group: {
-          _id: null,
-          totalSpent: { $sum: '$cost' },
-        },
-      },
-    ]);
+    const spendAgg = await UsageEvent.aggregate(
+      buildLimitsPipeline(tenantId, startOfMonth, endOfMonth)
+    );
     spentCents = spendAgg[0]?.totalSpent || 0;
   }
 
@@ -285,6 +310,40 @@ export async function getLimits(tenantId, query, log, db) {
     remaining,
     percentUsed,
   };
+}
+
+export async function recordUsage(tenantId, data, log, db, options = {}) {
+  log?.info({ tenantId, resource: data.resource, cost: data.cost }, 'recording usage event');
+
+  const UsageEvent =
+    db?.models?.UsageEvent || (typeof db?.model === 'function' ? db.model('UsageEvent') : null);
+
+  if (!UsageEvent) {
+    throw new Error('UsageEvent model unavailable on tenant connection');
+  }
+
+  const timestamp = data.timestamp ? new Date(data.timestamp) : new Date();
+  const doc = await UsageEvent.create({
+    orgId: tenantId,
+    resource: data.resource,
+    cost: data.cost,
+    timestamp,
+  });
+
+  const redis = options.redis || getRedis();
+  await invalidateTenantAnalyticsCache(redis, tenantId, log);
+
+  const eventPayload = {
+    eventId: doc._id ? doc._id.toString() : doc.id,
+    orgId: tenantId,
+    resource: doc.resource,
+    cost: doc.cost,
+    timestamp: doc.timestamp.toISOString(),
+  };
+
+  emitUsageUpdate(tenantId, eventPayload);
+
+  return eventPayload;
 }
 
 export async function getSummary(tenantId, query, log, db) {
