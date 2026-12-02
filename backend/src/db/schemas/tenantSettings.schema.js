@@ -20,6 +20,14 @@ const TenantSettingsSchema = new Schema(
         message: 'monthlyLimit must be an integer in cents to avoid floating-point drift',
       },
     },
+    publicKeyPem: {
+      type: String,
+      default: null,
+    },
+    publicKeyUpdatedAt: {
+      type: Date,
+      default: null,
+    },
   },
   {
     versionKey: false,

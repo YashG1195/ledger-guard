@@ -9,7 +9,8 @@
     "dev": "nodemon src/server.js",
     "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand --forceExit",
     "test:watch": "node --experimental-vm-modules node_modules/jest/bin/jest.js --watch",
-    "seed": "node scripts/seedUsage.js"
+    "seed": "node scripts/seedUsage.js",
+    "keys:generate": "node scripts/generateKeys.js"
   },
   "keywords": [
     "ledger",

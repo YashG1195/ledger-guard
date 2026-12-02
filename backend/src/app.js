@@ -14,6 +14,10 @@ import analyticsRoutes from './analytics/analytics.routes.js';
 import authRoutes from './gateway/auth.routes.js';
 import { initSocketIO } from './realtime/socketHandler.js';
 
+export function captureRawBody(req, _res, buf) {
+  req.rawBody = Buffer.isBuffer(buf) ? Buffer.from(buf) : Buffer.alloc(0);
+}
+
 export function createApp() {
   const app = express();
   const httpServer = createServer(app);
@@ -25,7 +29,12 @@ export function createApp() {
   // security and parser middleware
   app.use(helmet());
   app.use(cors({ origin: env.CORS_ORIGIN }));
-  app.use(express.json({ limit: '100kb' }));
+  app.use(
+    express.json({
+      limit: '100kb',
+      verify: captureRawBody,
+    })
+  );
   app.use(express.urlencoded({ extended: true, limit: '100kb' }));
 
   // trace request id and attach child logger
