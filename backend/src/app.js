@@ -12,6 +12,7 @@ import { errorHandler } from './gateway/errorHandler.js';
 import ledgerRoutes from './ledger/ledger.routes.js';
 import analyticsRoutes from './analytics/analytics.routes.js';
 import authRoutes from './gateway/auth.routes.js';
+import cryptoRoutes from './crypto/crypto.routes.js';
 import { initSocketIO } from './realtime/socketHandler.js';
 
 export function captureRawBody(req, _res, buf) {
@@ -69,6 +70,8 @@ export function createApp() {
   // domain routers
   app.use('/auth', authRoutes);
   app.use('/api/v1/auth', authRoutes);
+  app.use('/crypto', cryptoRoutes);
+  app.use('/api/v1/crypto', cryptoRoutes);
   app.use('/ledger', ledgerRoutes);
   app.use('/api/v1/ledger', ledgerRoutes);
   app.use('/analytics', analyticsRoutes);

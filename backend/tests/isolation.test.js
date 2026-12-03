@@ -9,16 +9,63 @@
  */
 
 import { jest } from '@jest/globals';
-import request from 'supertest';
+import { generateKeyPairSync, sign } from 'crypto';
 import jwt from 'jsonwebtoken';
 import { readFileSync } from 'fs';
 import path from 'path';
 import { MongoMemoryReplSet } from 'mongodb-memory-server';
-import { createApp } from '../src/app.js';
-import { connectionManager } from '../src/db/connectionManager.js';
-import { env } from '../src/config/env.js';
 
 jest.setTimeout(120_000);
+
+function createRedisMock() {
+  const store = new Map();
+  const isExpired = (e) => e.expiresAt !== null && Date.now() > e.expiresAt;
+  return {
+    store,
+    status: 'ready',
+    async set(key, value, ...args) {
+      let nx = false;
+      let pxMs = null;
+      let exSec = null;
+      for (let i = 0; i < args.length; i += 1) {
+        const a = String(args[i]).toUpperCase();
+        if (a === 'NX') nx = true;
+        else if (a === 'PX') pxMs = Number(args[i + 1]);
+        else if (a === 'EX') exSec = Number(args[i + 1]);
+      }
+      const existing = store.get(key);
+      if (nx && existing && !isExpired(existing)) return null;
+      const ttlMs = pxMs != null ? pxMs : exSec != null ? exSec * 1000 : null;
+      store.set(key, { value, expiresAt: ttlMs != null ? Date.now() + ttlMs : null });
+      return 'OK';
+    },
+    async setex(key, sec, value) {
+      store.set(key, { value, expiresAt: Date.now() + sec * 1000 });
+      return 'OK';
+    },
+    async get(key) {
+      const e = store.get(key);
+      return !e || isExpired(e) ? null : e.value;
+    },
+    async del(...keys) {
+      let count = 0;
+      for (const k of keys) if (store.delete(k)) count += 1;
+      return count;
+    },
+    async scan() {
+      return ['0', Array.from(store.keys())];
+    },
+  };
+}
+
+jest.unstable_mockModule('../src/config/redis.js', async () => {
+  const redis = createRedisMock();
+  return { getRedis: () => redis, disconnectRedis: async () => {} };
+});
+
+const request = (await import('supertest')).default;
+const { createApp } = await import('../src/app.js');
+const { connectionManager } = await import('../src/db/connectionManager.js');
 
 function resolveKey(envVar, filename) {
   const p = process.env[envVar] ?? path.resolve('keys', filename);
@@ -38,11 +85,34 @@ function mintTenantToken(orgId, userId = `usr_${orgId}`, role = 'admin') {
   );
 }
 
+function createTenantKeyPair() {
+  return generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+  });
+}
+
+let sigCounter = 0;
+function signBody(privateKeyPem, bodyObj) {
+  sigCounter += 1;
+  const rawBody = JSON.stringify(bodyObj);
+  const timestamp = String(Math.floor(Date.now() / 1000) + (sigCounter % 10));
+  const signature = sign(
+    'RSA-SHA256',
+    Buffer.from(`${timestamp}.${rawBody}`, 'utf8'),
+    privateKeyPem
+  ).toString('base64');
+  return { rawBody, timestamp, signature };
+}
+
 describe('Multi-tenant isolation suite', () => {
   let replSet;
   let app;
   let tokenA;
   let tokenB;
+  const keyPairA = createTenantKeyPair();
+  const keyPairB = createTenantKeyPair();
 
   const TENANT_A = 'org_tenant_alpha';
   const TENANT_B = 'org_tenant_beta';
@@ -60,6 +130,16 @@ describe('Multi-tenant isolation suite', () => {
     ({ app } = createApp());
     tokenA = mintTenantToken(TENANT_A, 'usr_alpha_1');
     tokenB = mintTenantToken(TENANT_B, 'usr_beta_1');
+
+    await request(app)
+      .post('/api/v1/crypto/public-key')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ publicKeyPem: keyPairA.publicKey });
+
+    await request(app)
+      .post('/api/v1/crypto/public-key')
+      .set('Authorization', `Bearer ${tokenB}`)
+      .send({ publicKeyPem: keyPairB.publicKey });
   });
 
   afterAll(async () => {
@@ -86,25 +166,29 @@ describe('Multi-tenant isolation suite', () => {
   });
 
   test('Tenant B cannot read Tenant A transaction list even with orgId spoofing in query', async () => {
-    // 1. Insert transaction as Tenant A
+    const tx1 = { amount: 5000, currency: 'USD', description: 'Alpha proprietary payment' };
+    const sig1 = signBody(keyPairA.privateKey, tx1);
     const createRes = await request(app)
       .post('/api/v1/ledger/transactions')
       .set('Authorization', `Bearer ${tokenA}`)
-      .send({
-        amount: 5000,
-        currency: 'USD',
-        description: 'Alpha proprietary payment',
-      });
+      .set('X-Timestamp', sig1.timestamp)
+      .set('X-Signature', sig1.signature)
+      .set('Content-Type', 'application/json')
+      .send(sig1.rawBody);
 
     expect(createRes.status).toBe(201);
     expect(createRes.body.success).toBe(true);
     expect(createRes.body.data._id || createRes.body.data.idempotencyKey).toBeDefined();
 
-    // 2. Tenant A lists transactions -> sees own transaction
+    const tx2 = { amount: 2500 };
+    const sig2 = signBody(keyPairA.privateKey, tx2);
     const listARes = await request(app)
       .post('/api/v1/ledger/transactions')
       .set('Authorization', `Bearer ${tokenA}`)
-      .send({ amount: 2500 });
+      .set('X-Timestamp', sig2.timestamp)
+      .set('X-Signature', sig2.signature)
+      .set('Content-Type', 'application/json')
+      .send(sig2.rawBody);
     expect(listARes.status).toBe(201);
 
     const checkARes = await request(app)
@@ -115,7 +199,6 @@ describe('Multi-tenant isolation suite', () => {
     expect(checkARes.body.data.items.length).toBeGreaterThanOrEqual(1);
     expect(checkARes.body.data.items.every((t) => t.orgId === TENANT_A)).toBe(true);
 
-    // 3. Tenant B lists transactions -> sees 0 transactions
     const listBRes = await request(app)
       .get('/api/v1/ledger/transactions')
       .set('Authorization', `Bearer ${tokenB}`);
@@ -124,7 +207,6 @@ describe('Multi-tenant isolation suite', () => {
     expect(listBRes.body.data.items).toEqual([]);
     expect(listBRes.body.data.total).toBe(0);
 
-    // 4. Tenant B passes Tenant A's orgId in query -> strictly ignored
     const spoofedQueryRes = await request(app)
       .get(`/api/v1/ledger/transactions?orgId=${TENANT_A}`)
       .set('Authorization', `Bearer ${tokenB}`);
@@ -135,20 +217,19 @@ describe('Multi-tenant isolation suite', () => {
   });
 
   test('Tenant B cannot read Tenant A transaction by ID even with query spoofing', async () => {
-    // Insert unique transaction for Tenant A
+    const body = { amount: 8800, currency: 'USD', description: 'Secret Alpha settlement' };
+    const sig = signBody(keyPairA.privateKey, body);
     const insertRes = await request(app)
       .post('/api/v1/ledger/transactions')
       .set('Authorization', `Bearer ${tokenA}`)
-      .send({
-        amount: 8800,
-        currency: 'USD',
-        description: 'Secret Alpha settlement',
-      });
+      .set('X-Timestamp', sig.timestamp)
+      .set('X-Signature', sig.signature)
+      .set('Content-Type', 'application/json')
+      .send(sig.rawBody);
 
     const txId = insertRes.body.data._id;
     expect(txId).toBeDefined();
 
-    // Tenant A can read it
     const readARes = await request(app)
       .get(`/api/v1/ledger/transactions/${txId}`)
       .set('Authorization', `Bearer ${tokenA}`);
@@ -157,7 +238,6 @@ describe('Multi-tenant isolation suite', () => {
     expect(readARes.body.data._id).toBe(txId);
     expect(readARes.body.data.orgId).toBe(TENANT_A);
 
-    // Tenant B attempts to read it by ID -> 404 NOT FOUND
     const readBRes = await request(app)
       .get(`/api/v1/ledger/transactions/${txId}`)
       .set('Authorization', `Bearer ${tokenB}`);
@@ -165,7 +245,6 @@ describe('Multi-tenant isolation suite', () => {
     expect(readBRes.status).toBe(404);
     expect(readBRes.body.success).toBe(false);
 
-    // Tenant B attempts spoofed read passing orgId in query and headers -> 404 NOT FOUND
     const spoofedReadBRes = await request(app)
       .get(`/api/v1/ledger/transactions/${txId}?orgId=${TENANT_A}`)
       .set('Authorization', `Bearer ${tokenB}`)
@@ -176,28 +255,30 @@ describe('Multi-tenant isolation suite', () => {
   });
 
   test('Tenant B cannot update or inject data into Tenant A database via body orgId spoofing', async () => {
-    // Tenant B passes Tenant A's orgId in body
+    const body = {
+      orgId: TENANT_A,
+      amount: 9999,
+      currency: 'USD',
+      description: 'Malicious crossover attempt',
+    };
+    const sig = signBody(keyPairB.privateKey, body);
+
     const spoofedInsertRes = await request(app)
       .post('/api/v1/ledger/transactions')
       .set('Authorization', `Bearer ${tokenB}`)
       .set('x-tenant-id', TENANT_A)
-      .send({
-        orgId: TENANT_A, // Spoofed body
-        amount: 9999,
-        currency: 'USD',
-        description: 'Malicious crossover attempt',
-      });
+      .set('X-Timestamp', sig.timestamp)
+      .set('X-Signature', sig.signature)
+      .set('Content-Type', 'application/json')
+      .send(sig.rawBody);
 
     expect(spoofedInsertRes.status).toBe(201);
-    // Verified: stored under Tenant B's orgId in Tenant B's database
     expect(spoofedInsertRes.body.data.orgId).toBe(TENANT_B);
 
-    // Confirm Tenant A database does not contain this injected transaction
     const connA = await connectionManager.getTenantConnection(TENANT_A);
     const leakedTx = await connA.model('Transaction').findOne({ amount: 9999 });
     expect(leakedTx).toBeNull();
 
-    // Confirm it exists only in Tenant B database
     const connB = await connectionManager.getTenantConnection(TENANT_B);
     const isolatedTx = await connB.model('Transaction').findOne({ amount: 9999 });
     expect(isolatedTx).not.toBeNull();
@@ -205,7 +286,6 @@ describe('Multi-tenant isolation suite', () => {
   });
 
   test('Tenant B cannot aggregate Tenant A data via analytics summary and trends', async () => {
-    // 1. Tenant A has transactions
     const summaryARes = await request(app)
       .get('/api/v1/analytics/summary')
       .set('Authorization', `Bearer ${tokenA}`);
@@ -214,7 +294,6 @@ describe('Multi-tenant isolation suite', () => {
     expect(summaryARes.body.data.total).toBeGreaterThan(0);
     const alphaTotal = summaryARes.body.data.total;
 
-    // 2. Tenant B queries summary -> sees only B's total, not A's
     const summaryBRes = await request(app)
       .get('/api/v1/analytics/summary')
       .set('Authorization', `Bearer ${tokenB}`);
@@ -222,7 +301,6 @@ describe('Multi-tenant isolation suite', () => {
     expect(summaryBRes.status).toBe(200);
     expect(summaryBRes.body.data.total).not.toBe(alphaTotal);
 
-    // 3. Tenant B queries summary with spoofed query param orgId=tenant_A -> ignores query param
     const spoofedSummaryB = await request(app)
       .get(`/api/v1/analytics/summary?orgId=${TENANT_A}`)
       .set('Authorization', `Bearer ${tokenB}`);
@@ -231,7 +309,6 @@ describe('Multi-tenant isolation suite', () => {
     expect(spoofedSummaryB.body.data.total).not.toBe(alphaTotal);
     expect(spoofedSummaryB.body.data.total).toBe(summaryBRes.body.data.total);
 
-    // 4. Tenant B queries trends with spoofed query param -> strictly tenant B's data
     const trendsBRes = await request(app)
       .get(`/api/v1/analytics/trends?orgId=${TENANT_A}`)
       .set('Authorization', `Bearer ${tokenB}`);

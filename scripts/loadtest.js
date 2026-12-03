@@ -12,6 +12,7 @@
 import { fileURLToPath, pathToFileURL } from 'url';
 import path from 'path';
 import { readFileSync, existsSync } from 'fs';
+import { generateKeyPairSync, sign } from 'crypto';
 
 // Set baseline environment variables before loading any application modules
 process.env.PORT = process.env.PORT || '3001';
@@ -88,13 +89,28 @@ async function runLoadTest() {
   const NUM_TENANTS = 10;
   const TOTAL_REQUESTS = 200;
 
-  const tenants = Array.from({ length: NUM_TENANTS }, (_, i) => {
-    const orgId = `tenant_load_${i}`;
-    return {
-      orgId,
-      token: mintToken(privateKey, orgId),
-    };
-  });
+  const tenants = await Promise.all(
+    Array.from({ length: NUM_TENANTS }, async (_, i) => {
+      const orgId = `tenant_load_${i}`;
+      const token = mintToken(privateKey, orgId);
+      const kp = generateKeyPairSync('rsa', {
+        modulusLength: 2048,
+        publicKeyEncoding: { type: 'spki', format: 'pem' },
+        privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+      });
+
+      await request(app)
+        .post('/api/v1/crypto/public-key')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ publicKeyPem: kp.publicKey });
+
+      return {
+        orgId,
+        token,
+        signingPrivateKey: kp.privateKey,
+      };
+    })
+  );
 
   console.log(`Starting load test: ${TOTAL_REQUESTS} concurrent requests alternating between ${NUM_TENANTS} tenants...`);
 
@@ -104,17 +120,29 @@ async function runLoadTest() {
   const requests = Array.from({ length: TOTAL_REQUESTS }, async (_, idx) => {
     const tenant = tenants[idx % NUM_TENANTS];
     const amount = 1000 + (idx % 100);
+    const bodyObj = {
+      amount,
+      currency: 'USD',
+      description: `Load test tx ${idx} for ${tenant.orgId}`,
+    };
+    const rawBody = JSON.stringify(bodyObj);
+    const timestamp = String(Math.floor(Date.now() / 1000));
+    const signature = sign(
+      'RSA-SHA256',
+      Buffer.from(`${timestamp}.${rawBody}`, 'utf8'),
+      tenant.signingPrivateKey
+    ).toString('base64');
+
     const start = performance.now();
 
     try {
       const res = await request(app)
         .post('/api/v1/ledger/transactions')
         .set('Authorization', `Bearer ${tenant.token}`)
-        .send({
-          amount,
-          currency: 'USD',
-          description: `Load test tx ${idx} for ${tenant.orgId}`,
-        });
+        .set('X-Timestamp', timestamp)
+        .set('X-Signature', signature)
+        .set('Content-Type', 'application/json')
+        .send(rawBody);
 
       const elapsed = performance.now() - start;
       latencies.push(elapsed);
