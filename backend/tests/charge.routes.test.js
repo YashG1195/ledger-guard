@@ -8,6 +8,10 @@
 
 import { jest } from '@jest/globals';
 import { generateKeyPairSync, sign } from 'crypto';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const { signRequest: signWithNodeClient } = require('../../clients/sign.node.js');
 
 // Fake in-process Redis store supporting NX, PX, EX
 function makeRedisStore() {
@@ -213,6 +217,33 @@ describe('POST /api/v1/ledger/charge', () => {
     expect(res.body.data.status).toBe('completed');
     expect(res.body.data.amount).toBe(9999); // minor units
     expect(res.headers['idempotency-replayed']).toBe('false');
+  });
+
+  test('accepts a Node-client signature and rejects a tampered request body', async () => {
+    const rawBody = JSON.stringify({ amount: 42, currency: 'USD' });
+    const signed = signWithNodeClient({ body: rawBody, privateKeyPem: tenantKeyPair.privateKey });
+    const valid = await request(app)
+      .post('/ledger/charge')
+      .set('Authorization', `Bearer ${token}`)
+      .set('Idempotency-Key', 'node-client-valid-charge')
+      .set('Content-Type', 'application/json')
+      .set(signed.headers)
+      .send(signed.rawBody);
+
+    expect(valid.status).toBe(201);
+    expect(valid.body.success).toBe(true);
+
+    const tamperedBody = JSON.stringify({ amount: 43, currency: 'USD' });
+    const tampered = await request(app)
+      .post('/ledger/charge')
+      .set('Authorization', `Bearer ${token}`)
+      .set('Idempotency-Key', 'node-client-tampered-charge')
+      .set('Content-Type', 'application/json')
+      .set(signed.headers)
+      .send(tamperedBody);
+
+    expect(tampered.status).toBe(401);
+    expect(tampered.body.error.code).toBe('UNAUTHORIZED');
   });
 
   test('replays the original result on a duplicate request with fresh signature', async () => {
