@@ -1,6 +1,7 @@
 import { tenantContext } from '../db/connectionManager.js';
 import { ForbiddenError } from '../utils/errors.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { setTraceTenantId } from '../utils/traceContext.js';
 
 export { tenantContext };
 
@@ -13,7 +14,8 @@ export const resolveTenant = asyncHandler(async (req, _res, next) => {
   }
 
   req.tenantId = tenantId.trim();
-  req.log?.debug({ tenantId: req.tenantId }, 'tenant resolved');
+  setTraceTenantId(req.tenantId);
+  req.log?.debug({ step: 'gateway.tenant', tenantId: req.tenantId }, 'tenant resolved');
   next();
 });
 

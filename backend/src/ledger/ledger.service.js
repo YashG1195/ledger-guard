@@ -104,6 +104,7 @@ export async function processCharge(conn, params = {}) {
   const Ledger = conn.models?.Ledger || conn.model('Ledger', LedgerSchema);
 
   let finalResult = null;
+  const txStarted = performance.now();
 
   try {
     // 2. Start a MongoDB session on the tenant connection
@@ -183,6 +184,17 @@ export async function processCharge(conn, params = {}) {
           status: 'completed',
         });
       });
+
+      logger.info(
+        {
+          step: 'ledger.transaction',
+          tenantId: orgId,
+          transactionId: finalResult?.transactionId,
+          status: 'completed',
+          durationMs: Number((performance.now() - txStarted).toFixed(2)),
+        },
+        'ledger transaction committed'
+      );
     } catch (txErr) {
       // 4. Transaction aborted automatically. Record Transaction as 'failed' OUTSIDE the transaction.
       let failedTxId = cleanIdempotencyKey;
@@ -222,6 +234,18 @@ export async function processCharge(conn, params = {}) {
         transactionId: failedTxId,
         status: 'failed',
       });
+
+      logger.warn(
+        {
+          step: 'ledger.transaction',
+          tenantId: orgId,
+          transactionId: failedTxId,
+          status: 'failed',
+          errorCode: txErr.code || 'TRANSACTION_FAILED',
+          durationMs: Number((performance.now() - txStarted).toFixed(2)),
+        },
+        'ledger transaction aborted'
+      );
 
       throw txErr;
     } finally {

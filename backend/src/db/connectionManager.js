@@ -315,11 +315,20 @@ export async function tenantContext(req, res, next) {
     return sendError(res, 'FORBIDDEN', 'Tenant context required', null, 403);
   }
 
+  const started = performance.now();
   let db;
   try {
     db = await connectionManager.getTenantConnection(orgId);
   } catch (err) {
-    req.log?.error({ err, orgId }, 'failed to attach tenant database context');
+    req.log?.error(
+      {
+        err,
+        step: 'tenant.db',
+        tenantId: orgId,
+        durationMs: Number((performance.now() - started).toFixed(2)),
+      },
+      'failed to attach tenant database context'
+    );
     return sendError(
       res,
       'SERVICE_UNAVAILABLE',
@@ -331,5 +340,14 @@ export async function tenantContext(req, res, next) {
 
   req.db = db;
   req.models = db.models;
+  req.log?.info(
+    {
+      step: 'tenant.db',
+      tenantId: orgId,
+      dbName: db.name,
+      durationMs: Number((performance.now() - started).toFixed(2)),
+    },
+    'tenant database context attached'
+  );
   next();
 }

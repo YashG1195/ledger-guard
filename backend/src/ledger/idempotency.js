@@ -35,9 +35,20 @@ function idemKey(orgId, idempotencyKey) {
  * @returns {Promise<string|null>} owner token or null if not acquired
  */
 export async function acquireLock(redis, orgId, key, ttlMs) {
+  const started = performance.now();
   const token = randomBytes(24).toString('hex');
   const result = await redis.set(lockKey(orgId, key), token, 'NX', 'PX', ttlMs);
-  return result === 'OK' ? token : null;
+  const acquired = result === 'OK';
+  logger.info(
+    {
+      step: 'redis.lock.acquire',
+      tenantId: orgId,
+      acquired,
+      durationMs: Number((performance.now() - started).toFixed(2)),
+    },
+    'redis lock acquisition attempt'
+  );
+  return acquired ? token : null;
 }
 
 /**
@@ -51,8 +62,19 @@ export async function acquireLock(redis, orgId, key, ttlMs) {
  * @returns {Promise<boolean>}
  */
 export async function releaseLock(redis, orgId, key, token) {
+  const started = performance.now();
   const released = await redis.eval(RELEASE_LUA, 1, lockKey(orgId, key), token);
-  return released === 1;
+  const didRelease = released === 1;
+  logger.info(
+    {
+      step: 'redis.lock.release',
+      tenantId: orgId,
+      released: didRelease,
+      durationMs: Number((performance.now() - started).toFixed(2)),
+    },
+    'redis lock release completed'
+  );
+  return didRelease;
 }
 
 /**

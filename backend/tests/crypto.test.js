@@ -287,8 +287,8 @@ describe('express.json req.rawBody capture', () => {
     expect(res.body.rawBodyUtf8).toBe(nonCompactJson);
     expect(res.body.verified).toBe(true);
 
-    // Also confirm createApp() wires express.json verify cleanly without breaking normal JSON endpoints
-    const healthRes = await request(app).get('/health');
-    expect(healthRes.status).toBe(200);
+    // Also confirm createApp() mounts routes cleanly without breaking normal endpoints
+    const usersRes = await request(app).get('/auth/mock-users');
+    expect(usersRes.status).toBe(200);
   });
 });

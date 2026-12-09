@@ -3,6 +3,7 @@ import { readFileSync, existsSync } from 'fs';
 import { resolve, isAbsolute } from 'path';
 import { env } from '../config/env.js';
 import { sendError } from '../utils/response.js';
+import { setTraceTenantId } from '../utils/traceContext.js';
 
 let cachedPublicKey = null;
 
@@ -73,6 +74,7 @@ export function authGateway(req, res, next) {
     );
   }
 
+  const started = performance.now();
   try {
     // strictly enforce RS256 to prevent algorithm confusion attacks (e.g. HS256 with public key as HMAC secret)
     const payload = jwt.verify(token, publicKey, {
@@ -98,6 +100,16 @@ export function authGateway(req, res, next) {
     // keep backward-compatible fields
     req.user = payload;
     req.tenantId = payload.orgId;
+    setTraceTenantId(payload.orgId);
+
+    req.log?.info(
+      {
+        step: 'gateway.auth',
+        tenantId: payload.orgId,
+        durationMs: Number((performance.now() - started).toFixed(2)),
+      },
+      'gateway authentication verified'
+    );
 
     next();
   } catch (err) {

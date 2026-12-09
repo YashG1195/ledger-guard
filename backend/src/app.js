@@ -8,6 +8,7 @@ import { env } from './config/env.js';
 import { requestIdMiddleware } from './utils/requestId.js';
 import { NotFoundError } from './utils/errors.js';
 import { errorHandler } from './gateway/errorHandler.js';
+import { getHealthStatus } from './utils/healthCheck.js';
 
 import ledgerRoutes from './ledger/ledger.routes.js';
 import analyticsRoutes from './analytics/analytics.routes.js';
@@ -43,14 +44,18 @@ export function createApp() {
 
   // basic request timing logger
   app.use((req, res, next) => {
-    const started = Date.now();
+    const started = performance.now();
     res.on('finish', () => {
+      const durationMs = Number((performance.now() - started).toFixed(2));
       req.log.info(
         {
+          step: 'http.response',
           method: req.method,
           path: req.originalUrl,
           statusCode: res.statusCode,
-          elapsedMs: Date.now() - started,
+          tenantId: req.tenant?.orgId || req.tenantId || null,
+          durationMs,
+          elapsedMs: durationMs,
         },
         'request completed'
       );
@@ -58,12 +63,34 @@ export function createApp() {
     next();
   });
 
-  // health probe
-  app.get('/health', (_req, res) => {
-    res.json({
-      success: true,
-      data: { status: 'ok', env: env.NODE_ENV, timestamp: new Date().toISOString() },
-      error: null,
+  // health probe checking Redis and MongoDB connectivity
+  app.get('/health', async (_req, res) => {
+    const health = await getHealthStatus(app.get('healthProbes') || {});
+    if (health.healthy) {
+      return res.status(200).json({
+        success: true,
+        data: {
+          status: health.status,
+          env: health.env,
+          timestamp: health.timestamp,
+          checks: health.checks,
+        },
+        error: null,
+      });
+    }
+
+    return res.status(503).json({
+      success: false,
+      data: {
+        status: health.status,
+        env: health.env,
+        timestamp: health.timestamp,
+        checks: health.checks,
+      },
+      error: {
+        code: 'SERVICE_UNAVAILABLE',
+        message: 'One or more dependencies are unhealthy',
+      },
     });
   });
 
