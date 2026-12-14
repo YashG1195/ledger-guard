@@ -1,7 +1,7 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { useAuthStore } from '../store/authStore.js';
 import { AppShell } from '../components/layout/AppShell.jsx';
-import { LoginPage } from '../pages/LoginPage.jsx';
+import { Login } from '../pages/Login.jsx';
 import { DashboardPage } from '../pages/DashboardPage.jsx';
 import { LedgerPage } from '../pages/LedgerPage.jsx';
 import { AnalyticsPage } from '../pages/AnalyticsPage.jsx';
@@ -14,7 +14,7 @@ function ProtectedRoute() {
 
 export default function App() {
   return <Routes>
-    <Route path="/login" element={<LoginPage />} />
+    <Route path="/login" element={<Login />} />
     <Route element={<ProtectedRoute />}>
       <Route path="/dashboard" element={<DashboardPage />} />
       <Route path="/ledger" element={<LedgerPage />} />
