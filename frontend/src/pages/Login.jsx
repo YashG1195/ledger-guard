@@ -1,10 +1,11 @@
-import { useState } from 'react';
-import { Navigate, useNavigate } from 'react-router-dom';
-import { ArrowRight, Building2, LockKeyhole, ShieldCheck } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
+import { ArrowRight, ChevronDown, LockKeyhole, ShieldCheck } from 'lucide-react';
 import { Button } from '../components/ui/Button.jsx';
 import { Card } from '../components/ui/Card.jsx';
 import { Input } from '../components/ui/Input.jsx';
 import { useAuthStore } from '../store/authStore.js';
+import { authApi } from '../services/api.js';
 
 export function Login() {
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
@@ -13,9 +14,22 @@ export function Login() {
   const loginError = useAuthStore((state) => state.error);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [organization, setOrganization] = useState('');
   const [fieldErrors, setFieldErrors] = useState({});
+  const [demoUsers, setDemoUsers] = useState([]);
+  const [demoLoading, setDemoLoading] = useState(false);
+  const [demoError, setDemoError] = useState('');
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const sessionExpired = searchParams.get('expired') === '1';
+
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    setDemoLoading(true);
+    authApi.mockUsers()
+      .then(setDemoUsers)
+      .catch((error) => setDemoError(error.response?.data?.error?.message || 'Demo accounts could not be loaded.'))
+      .finally(() => setDemoLoading(false));
+  }, []);
 
   if (isAuthenticated) return <Navigate to="/dashboard" replace />;
 
@@ -31,11 +45,7 @@ export function Login() {
     setFieldErrors(errors);
     if (Object.keys(errors).length) return;
 
-    const succeeded = await login({
-      email: cleanEmail,
-      password,
-      ...(organization.trim() ? { organization: organization.trim() } : {}),
-    });
+    const succeeded = await login({ email: cleanEmail, password });
 
     if (succeeded) navigate('/dashboard', { replace: true });
   };
@@ -65,9 +75,9 @@ export function Login() {
           <p className="mt-2 text-sm leading-6 text-muted">Use your work account to access your billing workspace.</p>
 
           <Card className="mt-7 p-5 sm:p-7">
-            {loginError && (
+            {(loginError || sessionExpired) && (
               <div role="alert" aria-live="polite" className="mb-5 rounded-xl border border-status-failed/20 bg-status-failed/5 px-4 py-3 text-sm text-status-failed">
-                {loginError}
+                {loginError || 'Your session expired. Sign in again to continue.'}
               </div>
             )}
             <form onSubmit={handleSubmit} noValidate className="space-y-5">
@@ -93,22 +103,39 @@ export function Login() {
                 error={fieldErrors.password}
                 required
               />
-              <Input
-                label="Organization"
-                name="organization"
-                type="text"
-                autoComplete="organization"
-                placeholder="Optional organization name"
-                value={organization}
-                onChange={(event) => setOrganization(event.target.value)}
-                hint="Your organization access comes from your account."
-              />
               <Button type="submit" loading={loading} className="w-full">
                 Sign in <ArrowRight size={16} aria-hidden="true" />
               </Button>
             </form>
           </Card>
-          <p className="mt-6 flex items-center justify-center gap-2 text-center text-xs text-muted"><Building2 size={14} /> Private workspace for your organization</p>
+          {import.meta.env.DEV && (
+            <details className="group mt-5">
+              <summary className="flex cursor-pointer list-none items-center justify-between rounded-xl border border-line bg-white px-4 py-3 text-sm font-semibold text-ink outline-none transition hover:bg-canvas focus-visible:ring-2 focus-visible:ring-brand-500">
+                <span>Demo accounts</span><ChevronDown size={16} className="text-muted transition group-open:rotate-180" />
+              </summary>
+              <div className="mt-2 rounded-xl border border-line bg-white p-2 shadow-sm">
+                {demoLoading ? <p className="px-3 py-2 text-sm text-muted">Loading demo accounts…</p>
+                  : demoError ? <p role="alert" className="px-3 py-2 text-sm text-status-failed">{demoError}</p>
+                    : demoUsers.map((demoUser) => (
+                      <button
+                        key={demoUser.userId}
+                        type="button"
+                        onClick={(event) => {
+                          setEmail(demoUser.email);
+                          setPassword(demoUser.samplePassword || '');
+                          setFieldErrors({});
+                          event.currentTarget.closest('details').open = false;
+                        }}
+                        className="flex w-full flex-col rounded-lg px-3 py-2 text-left outline-none hover:bg-brand-50 focus-visible:ring-2 focus-visible:ring-brand-500"
+                      >
+                        <span className="text-sm font-medium text-ink">{demoUser.name} · {demoUser.role}</span>
+                        <span className="text-xs text-muted">{demoUser.email} · {demoUser.orgId}</span>
+                      </button>
+                    ))}
+              </div>
+            </details>
+          )}
+          <p className="mt-6 flex items-center justify-center gap-2 text-center text-xs text-muted"><LockKeyhole size={14} /> Private workspace for your organization</p>
         </div>
       </section>
     </main>
