@@ -8,8 +8,8 @@ import { AnalyticsPage } from '../pages/AnalyticsPage.jsx';
 import { NotFoundPage } from '../pages/NotFoundPage.jsx';
 
 function ProtectedRoute() {
-  const token = useAuthStore((state) => state.token);
-  return token ? <AppShell /> : <Navigate to="/login" replace />;
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
+  return isAuthenticated ? <AppShell /> : <Navigate to="/login" replace />;
 }
 
 export default function App() {

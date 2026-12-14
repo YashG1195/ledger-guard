@@ -1,8 +1,11 @@
 import { create } from 'zustand';
 import { analyticsApi } from '../services/api.js';
+import { registerStoreResetter } from './index.js';
+
+const initialState = { usage: null, summary: null, byResource: null, loading: false, error: null };
 
 export const useAnalyticsStore = create((set) => ({
-  usage: null, summary: null, byResource: null, loading: false, error: null,
+  ...initialState,
   fetchAll: async () => {
     set({ loading: true, error: null });
     try {
@@ -10,5 +13,7 @@ export const useAnalyticsStore = create((set) => ({
       set({ usage, summary, byResource, loading: false });
     } catch (error) { set({ error: error.response?.data?.error?.message || error.message, loading: false }); }
   },
-  reset: () => set({ usage: null, summary: null, byResource: null, loading: false, error: null }),
+  reset: () => set(initialState),
 }));
+
+registerStoreResetter('analytics', () => useAnalyticsStore.getState().reset());

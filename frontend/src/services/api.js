@@ -6,7 +6,12 @@ export const api = axios.create({
 });
 
 api.interceptors.request.use((config) => {
-  const token = sessionStorage.getItem('ledgerguard-token');
+  let token;
+  try {
+    token = JSON.parse(sessionStorage.getItem('ledgerguard-auth') || 'null')?.state?.token;
+  } catch {
+    token = null;
+  }
   if (token) config.headers.Authorization = `Bearer ${token}`;
   return config;
 });

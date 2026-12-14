@@ -27,8 +27,6 @@ export function AppShell() {
     return () => socket.off('transaction:update', onTransaction);
   }, [token]);
   const signOut = () => {
-    useLedgerStore.getState().reset();
-    useAnalyticsStore.getState().reset();
     logout();
     navigate('/login', { replace: true });
   };

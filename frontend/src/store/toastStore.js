@@ -1,10 +1,24 @@
 import { create } from 'zustand';
+import { registerStoreResetter } from './index.js';
+
+let toastTimer;
+const initialState = { toast: null };
 
 export const useToastStore = create((set) => ({
-  toast: null,
+  ...initialState,
   show: (message, tone = 'success') => {
+    window.clearTimeout(toastTimer);
     set({ toast: { message, tone } });
-    window.setTimeout(() => set({ toast: null }), 3500);
+    toastTimer = window.setTimeout(() => set({ toast: null }), 3500);
   },
-  dismiss: () => set({ toast: null }),
+  dismiss: () => {
+    window.clearTimeout(toastTimer);
+    set({ toast: null });
+  },
+  reset: () => {
+    window.clearTimeout(toastTimer);
+    set(initialState);
+  },
 }));
+
+registerStoreResetter('toast', () => useToastStore.getState().reset());

@@ -1,26 +1,72 @@
 import { create } from 'zustand';
+import { createJSONStorage, persist } from 'zustand/middleware';
 import { authApi } from '../services/api.js';
 import { disconnectSocket } from '../services/socket.js';
+import { registerStoreResetter, resetAllStores } from './index.js';
 
-export const useAuthStore = create((set) => ({
-  token: sessionStorage.getItem('ledgerguard-token'),
-  user: JSON.parse(sessionStorage.getItem('ledgerguard-user') || 'null'),
-  loading: false, error: null,
-  login: async (credentials) => {
-    set({ loading: true, error: null });
-    try {
-      const result = await authApi.login(credentials);
-      sessionStorage.setItem('ledgerguard-token', result.token);
-      sessionStorage.setItem('ledgerguard-user', JSON.stringify(result.user));
-      set({ token: result.token, user: result.user, loading: false });
-      return true;
-    } catch (error) { set({ error: error.response?.data?.error?.message || error.message, loading: false }); return false; }
-  },
-  logout: () => {
-    disconnectSocket();
-    sessionStorage.removeItem('ledgerguard-token');
-    sessionStorage.removeItem('ledgerguard-user');
-    sessionStorage.removeItem('ledgerguard-private-key');
-    set({ token: null, user: null });
-  },
-}));
+const initialState = {
+  token: null,
+  user: null,
+  tenant: null,
+  isAuthenticated: false,
+  loading: false,
+  error: null,
+};
+
+export const useAuthStore = create(
+  persist(
+    (set) => ({
+      ...initialState,
+      login: async (credentials) => {
+        set({ loading: true, error: null });
+        try {
+          const session = await authApi.login(credentials);
+          set({ loading: false });
+          useAuthStore.getState().setSession(session);
+          return true;
+        } catch (error) {
+          set({
+            loading: false,
+            error: error.response?.data?.error?.message || error.message || 'Sign in failed',
+          });
+          return false;
+        }
+      },
+      logout: () => {
+        disconnectSocket();
+        sessionStorage.removeItem('ledgerguard-private-key');
+        resetAllStores();
+        useAuthStore.persist.clearStorage();
+      },
+      setSession: ({ token, user = null, tenant = null } = {}) => {
+        const resolvedTenant = tenant || (user?.orgId ? { orgId: user.orgId } : null);
+        const current = useAuthStore.getState();
+        if (current.token && current.token !== token) {
+          sessionStorage.removeItem('ledgerguard-private-key');
+          resetAllStores();
+        }
+        set({
+          token: token || null,
+          user,
+          tenant: resolvedTenant,
+          isAuthenticated: Boolean(token),
+          loading: false,
+          error: null,
+        });
+      },
+      reset: () => set(initialState),
+    }),
+    {
+      name: 'ledgerguard-auth',
+      storage: createJSONStorage(() => sessionStorage),
+      partialize: (state) => ({ token: state.token }),
+      merge: (persistedState, currentState) => ({
+        ...currentState,
+        ...persistedState,
+        isAuthenticated: Boolean(persistedState?.token),
+      }),
+    },
+  ),
+);
+
+registerStoreResetter('auth', () => useAuthStore.getState().reset());
