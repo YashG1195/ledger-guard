@@ -1,6 +1,19 @@
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { Activity, ArrowLeftRight, BarChart3, Clock3, LayoutDashboard, LogOut, ShieldCheck } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import {
+  Activity,
+  ArrowLeftRight,
+  BarChart3,
+  Building2,
+  Clock3,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
+  ShieldCheck,
+  X,
+} from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth.js';
 import { useLedgerStore } from '../../store/ledgerStore.js';
 import { useAnalyticsStore } from '../../store/analyticsStore.js';
@@ -8,17 +21,77 @@ import { connectSocket } from '../../services/socket.js';
 import { Toast } from './Toast.jsx';
 
 const links = [
-  { to: '/dashboard', label: 'Overview', icon: LayoutDashboard },
-  { to: '/ledger', label: 'Transactions', icon: ArrowLeftRight },
+  { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+  { to: '/ledger', label: 'Ledger', icon: ArrowLeftRight },
   { to: '/analytics', label: 'Analytics', icon: BarChart3 },
 ];
+
+function SidebarContents({ collapsed = false, onNavigate, onLogout }) {
+  return (
+    <>
+      <div className={`flex h-[76px] shrink-0 items-center gap-3 px-5 ${collapsed ? 'md:justify-center md:px-2' : ''}`}>
+        <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand-600 text-white">
+          <ShieldCheck size={21} />
+        </div>
+        <div className={collapsed ? 'md:hidden' : ''}>
+          <p className="font-bold tracking-tight text-ink">LedgerGuard</p>
+          <p className="text-xs text-muted">Billing workspace</p>
+        </div>
+      </div>
+
+      <nav aria-label="Main navigation" className="flex-1 space-y-1 px-3 py-3">
+        {links.map(({ to, label, icon: Icon }) => (
+          <NavLink
+            key={to}
+            to={to}
+            end
+            title={collapsed ? label : undefined}
+            onClick={onNavigate}
+            className={({ isActive }) => `flex min-h-11 items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${collapsed ? 'md:justify-center md:px-0' : ''} ${isActive ? 'bg-brand-50 text-brand-700' : 'text-muted hover:bg-canvas hover:text-ink'}`}
+          >
+            <Icon size={19} className="shrink-0" aria-hidden="true" />
+            <span className={collapsed ? 'md:hidden' : ''}>{label}</span>
+          </NavLink>
+        ))}
+        <button
+          type="button"
+          title={collapsed ? 'Logout' : undefined}
+          onClick={onLogout}
+          className={`flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-muted transition hover:bg-status-failed/5 hover:text-status-failed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${collapsed ? 'md:justify-center md:px-0' : ''}`}
+        >
+          <LogOut size={19} className="shrink-0" aria-hidden="true" />
+          <span className={collapsed ? 'md:hidden' : ''}>Logout</span>
+        </button>
+      </nav>
+
+      <div className={`border-t border-line px-4 py-4 ${collapsed ? 'md:px-2' : ''}`}>
+        <p className={`text-xs leading-5 text-muted ${collapsed ? 'md:hidden' : ''}`}>Private workspace for your organization</p>
+      </div>
+    </>
+  );
+}
 
 export function AppShell() {
   const { user, token, logout, tenantName, displayExpiresAt: expiresAt } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [remainingMs, setRemainingMs] = useState(null);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const expirationHandled = useRef(false);
+
+  useEffect(() => {
+    setMobileDrawerOpen(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    if (!mobileDrawerOpen) return undefined;
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') setMobileDrawerOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mobileDrawerOpen]);
 
   useEffect(() => {
     if (!expiresAt) {
@@ -45,23 +118,128 @@ export function AppShell() {
   useEffect(() => {
     const socket = connectSocket(token);
     const onTransaction = () => useLedgerStore.getState().fetchTransactions(useLedgerStore.getState().page);
+    const onUsage = () => useAnalyticsStore.getState().fetchAll();
     socket.on('transaction:update', onTransaction);
-    socket.on('usage:update', () => useAnalyticsStore.getState().fetchAll());
-    return () => socket.off('transaction:update', onTransaction);
+    socket.on('usage:update', onUsage);
+    return () => {
+      socket.off('transaction:update', onTransaction);
+      socket.off('usage:update', onUsage);
+    };
   }, [token]);
+
   const signOut = () => {
     logout();
     navigate('/login', { replace: true });
   };
+
   const remainingSeconds = Math.ceil((remainingMs || 0) / 1000);
   const countdown = `${String(Math.floor(remainingSeconds / 60)).padStart(2, '0')}:${String(remainingSeconds % 60).padStart(2, '0')}`;
   const sessionWarning = remainingMs !== null && remainingMs <= 120_000;
-  return <div className="min-h-screen bg-canvas md:flex">
-    <aside className="flex w-full flex-col border-b border-line bg-white md:min-h-screen md:w-64 md:border-r md:border-b-0">
-      <div className="flex items-center gap-3 px-6 py-6"><div className="grid size-10 place-items-center rounded-xl bg-brand-600 text-white"><ShieldCheck size={21} /></div><div><p className="font-bold tracking-tight">LedgerGuard</p><p className="text-xs text-muted">Billing workspace</p></div></div>
-      <nav className="flex gap-2 px-4 md:flex-col">{links.map(({ to, label, icon: Icon }) => <NavLink key={to} to={to} className={({ isActive }) => `flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium ${isActive ? 'bg-brand-50 text-brand-700' : 'text-muted hover:bg-canvas'}`}><Icon size={18} />{label}</NavLink>)}</nav>
-      <div className="mt-auto hidden border-t border-line p-4 md:block"><div className="mb-3 flex items-center gap-3 rounded-xl bg-canvas p-3"><div className="grid size-9 place-items-center rounded-full bg-brand-100 text-sm font-bold text-brand-700">{user?.name?.charAt(0) || tenantName.charAt(0) || 'U'}</div><div className="min-w-0"><p className="truncate text-sm font-semibold">{user?.name || 'Signed in'}</p><p className="truncate text-xs text-muted">{tenantName}</p></div></div><button onClick={signOut} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-muted hover:bg-canvas"><LogOut size={16} /> Sign out</button></div>
-    </aside>
-    <main className="min-w-0 flex-1"><header className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-white/80 px-5 py-4 backdrop-blur md:px-9"><div><p className="text-xs font-medium uppercase tracking-[0.16em] text-muted">{location.pathname === '/ledger' ? 'Ledger' : location.pathname === '/analytics' ? 'Insights' : 'Workspace'}</p><h1 className="mt-1 text-xl font-bold">{location.pathname === '/ledger' ? 'Transactions' : location.pathname === '/analytics' ? 'Analytics' : 'Overview'}</h1></div><div className="flex items-center gap-2"><div className={`flex items-center gap-2 rounded-full border px-3 py-2 text-xs font-medium ${sessionWarning ? 'border-status-pending/20 bg-status-pending/10 text-status-pending' : 'border-line text-muted'}`} aria-live={sessionWarning ? 'polite' : 'off'}><Clock3 size={14} /><span>{sessionWarning ? 'Session expires soon' : 'Session'} · {countdown}</span></div><div className="hidden items-center gap-2 rounded-full border border-line px-3 py-2 text-xs font-medium text-muted sm:flex"><Activity size={14} className="text-status-success" /> Tenant isolated</div><button onClick={signOut} className="rounded-lg px-3 py-2 text-sm text-muted hover:bg-canvas md:hidden" aria-label="Sign out"><LogOut size={17} /></button></div></header><div className="mx-auto max-w-7xl p-5 md:p-9"><Outlet /></div></main><Toast />
-  </div>;
+  const pageTitle = location.pathname === '/ledger'
+    ? 'Ledger'
+    : location.pathname === '/analytics'
+      ? 'Analytics'
+      : 'Dashboard';
+
+  return (
+    <div className="min-h-screen bg-canvas md:flex">
+      <aside className={`sticky top-0 hidden h-screen shrink-0 flex-col border-r border-line bg-white transition-[width] duration-200 md:flex ${sidebarCollapsed ? 'w-[5.5rem]' : 'w-64'}`}>
+        <SidebarContents collapsed={sidebarCollapsed} onLogout={signOut} />
+        <button
+          type="button"
+          onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}
+          aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          aria-expanded={!sidebarCollapsed}
+          className="absolute -right-3 top-[86px] grid size-7 place-items-center rounded-full border border-line bg-white text-muted shadow-sm transition hover:text-brand-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+        >
+          {sidebarCollapsed ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}
+        </button>
+      </aside>
+
+      {mobileDrawerOpen && (
+        <div className="fixed inset-0 z-50 md:hidden" role="presentation">
+          <button
+            type="button"
+            aria-label="Close navigation drawer"
+            className="absolute inset-0 size-full bg-ink/40"
+            onClick={() => setMobileDrawerOpen(false)}
+          />
+          <aside
+            id="mobile-navigation"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Navigation menu"
+            className="relative flex h-full w-72 max-w-[85vw] flex-col bg-white shadow-2xl"
+          >
+            <button
+              type="button"
+              aria-label="Close navigation drawer"
+              onClick={() => setMobileDrawerOpen(false)}
+              className="absolute right-4 top-5 z-10 grid size-9 place-items-center rounded-lg text-muted hover:bg-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+            >
+              <X size={19} />
+            </button>
+            <SidebarContents onNavigate={() => setMobileDrawerOpen(false)} onLogout={signOut} />
+          </aside>
+        </div>
+      )}
+
+      <main className="min-w-0 flex-1">
+        <header className="flex min-h-[76px] flex-wrap items-center justify-between gap-3 border-b border-line bg-white/90 px-4 py-3 backdrop-blur sm:px-6 md:px-9">
+          <div className="flex min-w-0 items-center gap-3">
+            <button
+              type="button"
+              aria-label="Open navigation drawer"
+              aria-expanded={mobileDrawerOpen}
+              aria-controls="mobile-navigation"
+              onClick={() => setMobileDrawerOpen(true)}
+              className="grid size-10 shrink-0 place-items-center rounded-xl border border-line text-muted hover:bg-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 md:hidden"
+            >
+              <Menu size={19} />
+            </button>
+            <div className="min-w-0">
+              <p className="text-xs font-medium uppercase tracking-[0.16em] text-muted">Workspace</p>
+              <h1 className="truncate text-lg font-bold sm:text-xl">{pageTitle}</h1>
+            </div>
+          </div>
+
+          <div className="flex min-w-0 items-center justify-end gap-2 sm:gap-3">
+            <div className="flex min-w-0 items-center gap-2 rounded-xl px-2 py-1.5 sm:px-3">
+              <Building2 size={17} className="shrink-0 text-brand-600" aria-hidden="true" />
+              <div className="min-w-0">
+                <p className="max-w-28 truncate text-sm font-semibold text-ink sm:max-w-52" title={tenantName}>{tenantName}</p>
+                <p className="max-w-32 truncate text-xs text-muted sm:max-w-52" title={user?.email}>{user?.email || 'Account session'}</p>
+              </div>
+            </div>
+            {remainingMs !== null && (
+              <div
+                className={`flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-2 text-xs font-medium sm:px-2.5 ${sessionWarning ? 'border-status-pending/20 bg-status-pending/10 text-status-pending' : 'border-line text-muted'}`}
+                title={`Session expiry: ${new Date(expiresAt).toLocaleString()}`}
+                aria-live={sessionWarning ? 'polite' : 'off'}
+              >
+                <Clock3 size={14} />
+                <span>{sessionWarning ? 'Expires soon' : countdown}</span>
+              </div>
+            )}
+            <div className="hidden items-center gap-1.5 rounded-full border border-line px-2.5 py-2 text-xs font-medium text-muted lg:flex">
+              <Activity size={14} className="text-status-success" /> Tenant isolated
+            </div>
+            <button
+              type="button"
+              onClick={signOut}
+              className="grid size-10 shrink-0 place-items-center rounded-xl text-muted hover:bg-canvas hover:text-status-failed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 md:hidden"
+              aria-label="Logout"
+            >
+              <LogOut size={18} />
+            </button>
+          </div>
+        </header>
+
+        <div className="mx-auto w-full max-w-7xl p-4 sm:p-6 md:p-9">
+          <Outlet />
+        </div>
+      </main>
+      <Toast />
+    </div>
+  );
 }
