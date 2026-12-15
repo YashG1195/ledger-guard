@@ -4,17 +4,6 @@ import { authApi } from '../services/api.js';
 import { disconnectSocket } from '../services/socket.js';
 import { registerStoreResetter, resetAllStores } from './index.js';
 
-function getTokenExpiresAt(token) {
-  if (!token) return null;
-  try {
-    const payload = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
-    const decoded = JSON.parse(atob(payload.padEnd(Math.ceil(payload.length / 4) * 4, '=')));
-    return Number.isFinite(decoded.exp) ? decoded.exp * 1000 : null;
-  } catch {
-    return null;
-  }
-}
-
 const initialState = {
   token: null,
   user: null,
@@ -64,7 +53,7 @@ export const useAuthStore = create(
           isAuthenticated: Boolean(token),
           expiresAt: Number.isFinite(Number(expiresIn))
             ? Date.now() + Number(expiresIn) * 1000
-            : getTokenExpiresAt(token),
+            : null,
           loading: false,
           error: null,
         });
@@ -79,7 +68,7 @@ export const useAuthStore = create(
         ...currentState,
         ...persistedState,
         isAuthenticated: Boolean(persistedState?.token),
-        expiresAt: getTokenExpiresAt(persistedState?.token),
+        expiresAt: null,
       }),
     },
   ),

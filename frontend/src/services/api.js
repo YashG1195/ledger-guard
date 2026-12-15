@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { useAuthStore } from '../store/authStore.js';
 
 export const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL,
@@ -6,15 +7,32 @@ export const api = axios.create({
 });
 
 api.interceptors.request.use((config) => {
-  let token;
-  try {
-    token = JSON.parse(sessionStorage.getItem('ledgerguard-auth') || 'null')?.state?.token;
-  } catch {
-    token = null;
+  const token = useAuthStore.getState().token;
+  if (token) {
+    config.headers = config.headers || {};
+    config.headers.Authorization = `Bearer ${token}`;
   }
-  if (token) config.headers.Authorization = `Bearer ${token}`;
   return config;
 });
+
+let redirectingAfterUnauthorized = false;
+
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    const config = error.config || {};
+    const isLoginRequest = /\/auth\/login(?:\?|$)/.test(config.url || '');
+    const sentWithToken = Boolean(config.headers?.Authorization || config.headers?.authorization);
+
+    if (error.response?.status === 401 && sentWithToken && !isLoginRequest && !redirectingAfterUnauthorized) {
+      redirectingAfterUnauthorized = true;
+      useAuthStore.getState().logout();
+      window.location.replace('/login?expired=1');
+    }
+
+    return Promise.reject(error);
+  },
+);
 
 export function errorMessage(error) {
   return error.response?.data?.error?.message || error.message || 'Something went wrong';
