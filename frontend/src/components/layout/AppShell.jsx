@@ -117,15 +117,36 @@ export function AppShell() {
 
   useEffect(() => {
     const socket = connectSocket(token);
-    const onTransaction = () => useLedgerStore.getState().fetchTransactions(useLedgerStore.getState().page);
+    let handledTokenError = false;
+    const onConnect = () => {
+      const ledger = useLedgerStore.getState();
+      ledger.fetchTransactions(ledger.page);
+      useAnalyticsStore.getState().fetchAll();
+    };
+    const onTransaction = ({ transactionId, status } = {}) => {
+      const ledger = useLedgerStore.getState();
+      if (!ledger.updateTransactionStatus(transactionId, status)) {
+        ledger.fetchTransactions(ledger.page);
+      }
+    };
     const onUsage = () => useAnalyticsStore.getState().fetchAll();
+    const onConnectError = (error) => {
+      if (handledTokenError || !error.message?.toLowerCase().includes('token')) return;
+      handledTokenError = true;
+      logout();
+      navigate('/login?expired=1', { replace: true });
+    };
+    socket.on('connect', onConnect);
     socket.on('transaction:update', onTransaction);
     socket.on('usage:update', onUsage);
+    socket.on('connect_error', onConnectError);
     return () => {
+      socket.off('connect', onConnect);
       socket.off('transaction:update', onTransaction);
       socket.off('usage:update', onUsage);
+      socket.off('connect_error', onConnectError);
     };
-  }, [token]);
+  }, [token, logout, navigate]);
 
   const signOut = () => {
     logout();

@@ -22,6 +22,20 @@ export const useLedgerStore = create((set) => ({
     catch (error) { set({ loading: false, error: error.response?.data?.error?.message || error.message }); }
   },
   addTransaction: (transaction) => set((state) => ({ items: [transaction, ...state.items] })),
+  updateTransactionStatus: (transactionId, status) => {
+    if (!transactionId || !status) return false;
+    const targetId = String(transactionId);
+    let matched = false;
+    set((state) => ({
+      items: state.items.map((item) => {
+        const matchesId = String(item._id || '') === targetId || String(item.transactionId || '') === targetId;
+        if (!matchesId) return item;
+        matched = true;
+        return { ...item, status };
+      }),
+    }));
+    return matched;
+  },
   startTransaction: () => set({ transactionLoading: true, transactionError: null }),
   transactionSuccess: (transaction, { replayed = false } = {}) => {
     set((state) => {
