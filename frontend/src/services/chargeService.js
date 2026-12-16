@@ -19,7 +19,7 @@ function wait(milliseconds) {
   return new Promise((resolve) => window.setTimeout(resolve, milliseconds));
 }
 
-export async function createCharge(payload, privateKeyPem) {
+export async function createCharge(payload, privateKeyPem, { simulateFailure = false } = {}) {
   const bodyString = JSON.stringify(payload);
   const idempotencyKey = crypto.randomUUID();
   const token = useAuthStore.getState().token;
@@ -42,6 +42,7 @@ export async function createCharge(payload, privateKeyPem) {
           'X-Timestamp': timestamp,
           'X-Signature': signature,
           'Content-Type': 'application/json',
+          ...(import.meta.env.DEV && simulateFailure ? { 'X-Simulate-Failure': 'timeout' } : {}),
         },
       });
       const result = response.data.data;
