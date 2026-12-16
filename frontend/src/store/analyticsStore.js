@@ -1,19 +1,59 @@
 import { create } from 'zustand';
-import { analyticsApi } from '../services/api.js';
+import { analyticsApi, errorMessage } from '../services/api.js';
 import { registerStoreResetter } from './index.js';
 
-const initialState = { usage: null, summary: null, byResource: null, loading: false, error: null };
+const initialState = {
+  usage: null,
+  summary: null,
+  byResource: null,
+  limits: null,
+  range: '30d',
+  granularity: 'day',
+  loading: false,
+  error: null,
+};
 
-export const useAnalyticsStore = create((set) => ({
+let refreshTimer;
+
+export const useAnalyticsStore = create((set, get) => ({
   ...initialState,
+  fetchAnalytics: async (range = get().range, granularity = get().granularity) => {
+    set({ loading: true, error: null, range, granularity });
+    try {
+      const params = { range, granularity };
+      const [usage, byResource, limits] = await Promise.all([
+        analyticsApi.usage(params),
+        analyticsApi.byResource(),
+        analyticsApi.limits(),
+      ]);
+      set({ usage, byResource, limits, loading: false });
+    } catch (error) {
+      set({ error: errorMessage(error), loading: false });
+    }
+  },
   fetchAll: async () => {
     set({ loading: true, error: null });
     try {
-      const [usage, summary, byResource] = await Promise.all([analyticsApi.usage(), analyticsApi.summary(), analyticsApi.byResource()]);
-      set({ usage, summary, byResource, loading: false });
-    } catch (error) { set({ error: error.response?.data?.error?.message || error.message, loading: false }); }
+      const params = { range: get().range, granularity: get().granularity };
+      const [usage, summary, byResource, limits] = await Promise.all([
+        analyticsApi.usage(params),
+        analyticsApi.summary(),
+        analyticsApi.byResource(),
+        analyticsApi.limits(),
+      ]);
+      set({ usage, summary, byResource, limits, loading: false });
+    } catch (error) {
+      set({ error: errorMessage(error), loading: false });
+    }
   },
-  reset: () => set(initialState),
+  scheduleRefresh: () => {
+    window.clearTimeout(refreshTimer);
+    refreshTimer = window.setTimeout(() => get().fetchAnalytics(), 300);
+  },
+  reset: () => {
+    window.clearTimeout(refreshTimer);
+    set(initialState);
+  },
 }));
 
 registerStoreResetter('analytics', () => useAnalyticsStore.getState().reset());

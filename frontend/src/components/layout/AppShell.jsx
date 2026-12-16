@@ -129,7 +129,7 @@ export function AppShell() {
         ledger.fetchTransactions(ledger.page);
       }
     };
-    const onUsage = () => useAnalyticsStore.getState().fetchAll();
+    const onUsage = () => useAnalyticsStore.getState().scheduleRefresh();
     const onConnectError = (error) => {
       if (handledTokenError || !error.message?.toLowerCase().includes('token')) return;
       handledTokenError = true;

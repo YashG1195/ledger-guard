@@ -49,6 +49,7 @@ export const analyticsApi = {
   async usage(params = {}) { return (await api.get('/analytics/usage', { params })).data.data; },
   async summary() { return (await api.get('/analytics/summary')).data.data; },
   async byResource(params = {}) { return (await api.get('/analytics/by-resource', { params })).data.data; },
+  async limits() { return (await api.get('/analytics/limits')).data.data; },
 };
 export const cryptoApi = {
   async registerPublicKey(publicKeyPem) { return (await api.post('/crypto/public-key', { publicKeyPem })).data.data; },
