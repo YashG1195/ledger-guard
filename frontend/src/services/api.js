@@ -22,9 +22,11 @@ api.interceptors.response.use(
   (error) => {
     const config = error.config || {};
     const isLoginRequest = /\/auth\/login(?:\?|$)/.test(config.url || '');
+    const isChargeSignatureFailure = /\/ledger\/charge(?:\?|$)/.test(config.url || '')
+      && error.response?.data?.error?.code === 'UNAUTHORIZED';
     const sentWithToken = Boolean(config.headers?.Authorization || config.headers?.authorization);
 
-    if (error.response?.status === 401 && sentWithToken && !isLoginRequest && !redirectingAfterUnauthorized) {
+    if (error.response?.status === 401 && sentWithToken && !isLoginRequest && !isChargeSignatureFailure && !redirectingAfterUnauthorized) {
       redirectingAfterUnauthorized = true;
       useAuthStore.getState().logout();
       window.location.replace('/login?expired=1');

@@ -17,7 +17,8 @@ export const registerPublicKey = asyncHandler(async (req, res) => {
   }
 
   const orgId = req.tenant.orgId;
-  const result = await registerTenantPublicKey(orgId, parsed.data.publicKeyPem, req.db || null);
+  const userId = req.tenant.userId;
+  const result = await registerTenantPublicKey(orgId, parsed.data.publicKeyPem, req.db || null, userId);
 
   sendSuccess(res, result, 201);
 });

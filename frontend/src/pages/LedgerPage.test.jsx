@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import userEvent from '@testing-library/user-event';
 import { LedgerPage } from './LedgerPage.jsx';
 import { ToastContainer } from '../components/layout/ToastContainer.jsx';
@@ -9,19 +10,24 @@ import { useToastStore } from '../store/toastStore.js';
 const mocks = vi.hoisted(() => ({
   transactions: vi.fn(),
   createCharge: vi.fn(),
-  registerPublicKey: vi.fn(),
+  signingKeyStatus: vi.fn(),
+  markSigningKeyUnregistered: vi.fn(),
 }));
 
-vi.mock('../services/api.js', () => ({
-  ledgerApi: { transactions: mocks.transactions },
-  cryptoApi: { registerPublicKey: mocks.registerPublicKey },
-}));
+vi.mock('../services/api.js', () => ({ ledgerApi: { transactions: mocks.transactions } }));
 vi.mock('../services/chargeService.js', () => ({ createCharge: mocks.createCharge }));
+vi.mock('../utils/crypto.js', () => ({
+  getSigningKeyStatus: mocks.signingKeyStatus,
+  markSigningKeyUnregistered: mocks.markSigningKeyUnregistered,
+  clearSigningKeyMemory: vi.fn(),
+  setActiveSigningIdentity: vi.fn(),
+}));
+vi.mock('../hooks/useAuth.js', () => ({ useAuth: () => ({ orgId: 'org-demo', userId: 'user-demo' }) }));
 
 const emptyPage = { items: [], total: 0, page: 1, limit: 20 };
 
 function renderLedgerPage() {
-  return render(<><LedgerPage /><ToastContainer /></>);
+  return render(<MemoryRouter><LedgerPage /><ToastContainer /></MemoryRouter>);
 }
 
 async function openAndFillChargeForm(user, { amount = '19.95', description = 'Demo charge' } = {}) {
@@ -34,10 +40,10 @@ async function openAndFillChargeForm(user, { amount = '19.95', description = 'De
 describe('LedgerPage charge lifecycle', () => {
   beforeEach(() => {
     sessionStorage.clear();
-    sessionStorage.setItem('ledgerguard-private-key', 'private-key');
     mocks.transactions.mockReset().mockResolvedValue(emptyPage);
     mocks.createCharge.mockReset();
-    mocks.registerPublicKey.mockReset();
+    mocks.signingKeyStatus.mockReset().mockResolvedValue({ hasKey: true, registered: true, registeredAt: '2026-12-16T00:00:00.000Z' });
+    mocks.markSigningKeyUnregistered.mockReset();
     useLedgerStore.getState().reset();
     useToastStore.getState().reset();
   });
@@ -49,6 +55,7 @@ describe('LedgerPage charge lifecycle', () => {
       replayed: false,
     });
     renderLedgerPage();
+    await screen.findByText('Signed requests registered for this user');
 
     await openAndFillChargeForm(user);
     await user.click(screen.getByRole('button', { name: /submit charge/i }));
@@ -58,7 +65,7 @@ describe('LedgerPage charge lifecycle', () => {
       amount: 1995,
       currency: 'USD',
       metadata: { description: 'Demo charge' },
-    }, 'private-key', { simulateFailure: false });
+    }, { simulateFailure: false });
   });
 
   it('shows the failed row and rollback details for a simulated timeout', async () => {
@@ -84,6 +91,7 @@ describe('LedgerPage charge lifecycle', () => {
       response: { status: 500, data: { error: { code: 'NETWORK_TIMEOUT', message: 'Simulated network timeout' } } },
     });
     renderLedgerPage();
+    await screen.findByText('Signed requests registered for this user');
 
     await openAndFillChargeForm(user);
     await user.click(screen.getByRole('checkbox', { name: /simulate backend timeout/i }));
@@ -94,7 +102,7 @@ describe('LedgerPage charge lifecycle', () => {
     expect(mocks.createCharge).toHaveBeenCalledWith(expect.objectContaining({
       amount: 1995,
       metadata: { description: 'Demo charge' },
-    }), 'private-key', { simulateFailure: true });
+    }), { simulateFailure: true });
 
     await user.click(screen.getAllByRole('button', { name: /view failure details/i })[0]);
     expect(screen.getAllByText('Transaction aborted - no charge was applied').length).toBeGreaterThan(0);

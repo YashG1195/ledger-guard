@@ -70,8 +70,21 @@ jest.unstable_mockModule('../src/db/connectionManager.js', async () => {
             const existing = tenantSettingsStore.get(filter.orgId) || {
               orgId: filter.orgId,
               monthlyLimit: 0,
+              publicKeys: [],
             };
+            const matchingKey = existing.publicKeys?.find((key) => key.userId === filter['publicKeys.userId']);
+            if (filter['publicKeys.userId'] && !matchingKey) return null;
+
             const updated = { ...existing, ...update.$set };
+            if (update.$push?.publicKeys) {
+              updated.publicKeys = [...(existing.publicKeys || []), update.$push.publicKeys];
+            }
+            for (const [path, value] of Object.entries(update.$set || {})) {
+              if (path.startsWith('publicKeys.$.')) {
+                const field = path.slice('publicKeys.$.'.length);
+                updated.publicKeys = existing.publicKeys.map((key) => key.userId === filter['publicKeys.userId'] ? { ...key, [field]: value } : key);
+              }
+            }
             tenantSettingsStore.set(filter.orgId, updated);
             return updated;
           },

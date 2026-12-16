@@ -84,6 +84,7 @@ jest.unstable_mockModule('../src/config/redis.js', async () => ({
 const request = (await import('supertest')).default;
 const { createApp } = await import('../src/app.js');
 const { connectionManager } = await import('../src/db/connectionManager.js');
+const { getTenantPublicKey } = await import('../src/crypto/keyRegistry.js');
 
 function resolveKey(envVar, filename) {
   const p = process.env[envVar] ?? path.resolve('keys', filename);
@@ -94,10 +95,10 @@ function resolveKey(envVar, filename) {
   }
 }
 
-function mintToken(orgId) {
+function mintToken(orgId, userId = `usr_${orgId}`) {
   const privateKey = resolveKey('JWT_PRIVATE_KEY_PATH', 'private.pem');
   return jwt.sign(
-    { sub: `usr_${orgId}`, orgId, role: 'admin' },
+    { sub: userId, orgId, role: 'admin' },
     privateKey,
     { algorithm: 'RS256', expiresIn: '15m' }
   );
@@ -123,6 +124,7 @@ describe('verifySignatureMiddleware & POST /crypto/public-key', () => {
   let replSet;
   let app;
   let tokenA;
+  let tokenA2;
   let tokenB;
   let tokenUnregistered;
 
@@ -131,6 +133,7 @@ describe('verifySignatureMiddleware & POST /crypto/public-key', () => {
   const TENANT_UNREG = 'org_sig_unreg';
 
   const keyPairA = createRsaKeyPair();
+  const keyPairA2 = createRsaKeyPair();
   const keyPairB = createRsaKeyPair();
 
   beforeAll(async () => {
@@ -146,6 +149,7 @@ describe('verifySignatureMiddleware & POST /crypto/public-key', () => {
 
     ({ app } = createApp());
     tokenA = mintToken(TENANT_A);
+    tokenA2 = mintToken(TENANT_A, 'usr_sig_alpha_second');
     tokenB = mintToken(TENANT_B);
     tokenUnregistered = mintToken(TENANT_UNREG);
 
@@ -154,6 +158,12 @@ describe('verifySignatureMiddleware & POST /crypto/public-key', () => {
       .set('Authorization', `Bearer ${tokenA}`)
       .send({ publicKeyPem: keyPairA.publicKey });
     expect(regA.status).toBe(201);
+
+    const regA2 = await request(app)
+      .post('/crypto/public-key')
+      .set('Authorization', `Bearer ${tokenA2}`)
+      .send({ publicKeyPem: keyPairA2.publicKey });
+    expect(regA2.status).toBe(201);
 
     const regB = await request(app)
       .post('/api/v1/crypto/public-key')
@@ -171,6 +181,11 @@ describe('verifySignatureMiddleware & POST /crypto/public-key', () => {
     mockRedis.setFailMode(false);
     mockRedis.store.clear();
     jest.clearAllMocks();
+  });
+
+  it('keeps registered signing keys isolated by organization and user', async () => {
+    await expect(getTenantPublicKey(TENANT_A, null, 'usr_sig_alpha_second')).resolves.toBe(keyPairA2.publicKey.trim());
+    await expect(getTenantPublicKey(TENANT_A, null, `usr_${TENANT_A}`)).resolves.toBe(keyPairA.publicKey.trim());
   });
 
   it('registers a valid RSA public key via POST /crypto/public-key and rejects invalid keys', async () => {

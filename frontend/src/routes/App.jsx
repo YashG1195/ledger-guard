@@ -6,6 +6,7 @@ import { DashboardPage } from '../pages/DashboardPage.jsx';
 import { LedgerPage } from '../pages/LedgerPage.jsx';
 import { AnalyticsPage } from '../pages/AnalyticsPage.jsx';
 import { NotFoundPage } from '../pages/NotFoundPage.jsx';
+import { SettingsPage } from '../pages/SettingsPage.jsx';
 import { ErrorBoundary } from './ErrorBoundary.jsx';
 
 export default function App() {
@@ -16,6 +17,7 @@ export default function App() {
         <Route path="/dashboard" element={<DashboardPage />} />
         <Route path="/ledger" element={<LedgerPage />} />
         <Route path="/analytics" element={<AnalyticsPage />} />
+        <Route path="/settings" element={<SettingsPage />} />
       </Route>
     </Route>
     <Route path="*" element={<NotFoundPage />} />

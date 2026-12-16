@@ -23,7 +23,7 @@ describe('createCharge', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.getState.mockReturnValue({ token: 'jwt-token' });
-    mocks.signRequest.mockImplementation(async (_key, timestamp, body) => `signature-${timestamp}-${body.length}`);
+    mocks.signRequest.mockImplementation(async (body, timestamp) => `signature-${timestamp}-${body.length}`);
     vi.stubGlobal('crypto', { randomUUID: mocks.randomUUID });
   });
 
@@ -36,7 +36,7 @@ describe('createCharge', () => {
       headers: { 'idempotency-replayed': 'false' },
     });
 
-    const result = await createCharge(payload, 'private-key', { simulateFailure: true });
+    const result = await createCharge(payload, { simulateFailure: true });
     const [path, bodyString, config] = mocks.post.mock.calls[0];
 
     expect(path).toBe('/ledger/charge');
@@ -57,10 +57,10 @@ describe('createCharge', () => {
       .mockRejectedValueOnce({ response: { status: 500, data: { error: { code: 'NETWORK_TIMEOUT' } } } })
       .mockResolvedValueOnce({ data: { data: { transactionId: 'transaction-2', status: 'completed' } }, headers: {} });
 
-    await expect(createCharge(payload, 'private-key', { simulateFailure: true })).rejects.toMatchObject({
+    await expect(createCharge(payload, { simulateFailure: true })).rejects.toMatchObject({
       response: { status: 500 },
     });
-    await createCharge(payload, 'private-key');
+    await createCharge(payload);
 
     expect(mocks.post).toHaveBeenCalledTimes(2);
     expect(mocks.post.mock.calls[0][2].headers['Idempotency-Key']).toBe('failed-charge-key');
@@ -75,7 +75,7 @@ describe('createCharge', () => {
       .mockRejectedValueOnce({ code: 'ECONNABORTED' })
       .mockResolvedValueOnce({ data: { data: { transactionId: 'transaction-3', status: 'completed' } }, headers: {} });
 
-    await createCharge(payload, 'private-key');
+    await createCharge(payload);
 
     const firstCall = mocks.post.mock.calls[0];
     const secondCall = mocks.post.mock.calls[1];
@@ -85,6 +85,6 @@ describe('createCharge', () => {
     expect(secondCall[2].headers['X-Timestamp']).not.toBe(firstCall[2].headers['X-Timestamp']);
     expect(secondCall[2].headers['X-Signature']).not.toBe(firstCall[2].headers['X-Signature']);
     expect(mocks.signRequest).toHaveBeenCalledTimes(2);
-    expect(mocks.signRequest.mock.calls[0][2]).toBe(mocks.signRequest.mock.calls[1][2]);
+    expect(mocks.signRequest.mock.calls[0][0]).toBe(mocks.signRequest.mock.calls[1][0]);
   });
 });

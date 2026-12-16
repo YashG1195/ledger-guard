@@ -12,6 +12,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   ShieldCheck,
+  Settings,
   X,
 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth.js';
@@ -24,6 +25,7 @@ const links = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { to: '/ledger', label: 'Ledger', icon: ArrowLeftRight },
   { to: '/analytics', label: 'Analytics', icon: BarChart3 },
+  { to: '/settings', label: 'Settings', icon: Settings },
 ];
 
 function SidebarContents({ collapsed = false, onNavigate, onLogout }) {
@@ -161,6 +163,8 @@ export function AppShell() {
     ? 'Ledger'
     : location.pathname === '/analytics'
       ? 'Analytics'
+      : location.pathname === '/settings'
+        ? 'Settings'
       : 'Dashboard';
 
   return (

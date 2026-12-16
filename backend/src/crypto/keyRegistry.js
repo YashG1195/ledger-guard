@@ -57,12 +57,42 @@ async function resolveTenantSettingsModel(orgId, conn) {
   return TenantSettings;
 }
 
-export async function registerTenantPublicKey(orgId, publicKeyPem, conn = null) {
+export async function registerTenantPublicKey(orgId, publicKeyPem, conn = null, userId = null) {
   const cleanOrgId = typeof orgId === 'string' ? orgId.trim() : '';
   const validatedPem = validateRsaPublicKey(publicKeyPem);
   const TenantSettings = await resolveTenantSettingsModel(cleanOrgId, conn);
 
   const now = new Date();
+  if (userId != null) {
+    const cleanUserId = typeof userId === 'string' ? userId.trim() : '';
+    if (!cleanUserId) throw new ValidationError('Valid userId string is required');
+
+    let updated = await TenantSettings.findOneAndUpdate(
+      { orgId: cleanOrgId, 'publicKeys.userId': cleanUserId },
+      { $set: { 'publicKeys.$.publicKeyPem': validatedPem, 'publicKeys.$.updatedAt': now } },
+      { new: true },
+    ).lean();
+
+    if (!updated) {
+      updated = await TenantSettings.findOneAndUpdate(
+        { orgId: cleanOrgId },
+        {
+          $push: { publicKeys: { userId: cleanUserId, publicKeyPem: validatedPem, updatedAt: now } },
+          $setOnInsert: { orgId: cleanOrgId, monthlyLimit: 0 },
+        },
+        { upsert: true, new: true, setDefaultsOnInsert: true },
+      ).lean();
+    }
+
+    const registeredKey = updated.publicKeys.find((key) => key.userId === cleanUserId);
+    return {
+      orgId: updated.orgId,
+      userId: cleanUserId,
+      publicKeyPem: registeredKey?.publicKeyPem || validatedPem,
+      publicKeyUpdatedAt: registeredKey?.updatedAt || now,
+    };
+  }
+
   const updated = await TenantSettings.findOneAndUpdate(
     { orgId: cleanOrgId },
     {
@@ -89,10 +119,13 @@ export async function registerTenantPublicKey(orgId, publicKeyPem, conn = null) 
   };
 }
 
-export async function getTenantPublicKey(orgId, conn = null) {
+export async function getTenantPublicKey(orgId, conn = null, userId = null) {
   const cleanOrgId = typeof orgId === 'string' ? orgId.trim() : '';
   const TenantSettings = await resolveTenantSettingsModel(cleanOrgId, conn);
 
   const settings = await TenantSettings.findOne({ orgId: cleanOrgId }).lean();
+  if (userId != null && Array.isArray(settings?.publicKeys) && settings.publicKeys.length) {
+    return settings.publicKeys.find((key) => key.userId === userId)?.publicKeyPem || null;
+  }
   return settings?.publicKeyPem || null;
 }

@@ -3,6 +3,7 @@ import { createJSONStorage, persist } from 'zustand/middleware';
 import { authApi } from '../services/api.js';
 import { disconnectSocket } from '../services/socket.js';
 import { registerStoreResetter, resetAllStores } from './index.js';
+import { clearSigningKeyMemory, setActiveSigningIdentity } from '../utils/crypto.js';
 
 const initialState = {
   token: null,
@@ -35,7 +36,7 @@ export const useAuthStore = create(
       },
       logout: () => {
         disconnectSocket();
-        sessionStorage.removeItem('ledgerguard-private-key');
+        clearSigningKeyMemory();
         resetAllStores();
         useAuthStore.persist.clearStorage();
       },
@@ -43,7 +44,7 @@ export const useAuthStore = create(
         const resolvedTenant = tenant || (user?.orgId ? { orgId: user.orgId } : null);
         const current = useAuthStore.getState();
         if (current.token && current.token !== token) {
-          sessionStorage.removeItem('ledgerguard-private-key');
+          clearSigningKeyMemory();
           resetAllStores();
         }
         set({
@@ -57,6 +58,11 @@ export const useAuthStore = create(
           loading: false,
           error: null,
         });
+        if (resolvedTenant?.orgId && user?.userId) {
+          setActiveSigningIdentity(resolvedTenant.orgId, user.userId);
+        } else {
+          clearSigningKeyMemory();
+        }
       },
       reset: () => set(initialState),
     }),

@@ -108,7 +108,7 @@ export async function verifySignatureMiddleware(req, res, next) {
 
   let publicKeyPem = null;
   try {
-    publicKeyPem = await getTenantPublicKey(orgId, req.db || null);
+    publicKeyPem = await getTenantPublicKey(orgId, req.db || null, req.tenant.userId);
   } catch (err) {
     req.log?.error({ err, orgId }, 'failed to retrieve tenant public key');
     return sendError(

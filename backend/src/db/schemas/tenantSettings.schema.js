@@ -28,6 +28,14 @@ const TenantSettingsSchema = new Schema(
       type: Date,
       default: null,
     },
+    publicKeys: {
+      type: [{
+        userId: { type: String, required: true },
+        publicKeyPem: { type: String, required: true },
+        updatedAt: { type: Date, required: true },
+      }],
+      default: [],
+    },
   },
   {
     versionKey: false,
