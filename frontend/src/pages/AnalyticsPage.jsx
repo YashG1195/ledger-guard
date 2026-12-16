@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { CircleAlert, Info, RefreshCw, TriangleAlert } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { useAnalyticsStore } from '../store/analyticsStore.js';
 import { Panel } from '../components/ui/Panel.jsx';
@@ -7,6 +7,7 @@ import { Button } from '../components/ui/Button.jsx';
 import { StateMessage } from '../components/ui/StateMessage.jsx';
 import { UsageChart } from '../components/charts/UsageChart.jsx';
 import { ResourceCharts } from '../components/charts/ResourceCharts.jsx';
+import { LimitDoughnut } from '../components/charts/LimitDoughnut.jsx';
 
 const ranges = [
   { value: '7d', label: '7 days' },
@@ -21,24 +22,36 @@ function LimitsPanel({ limits }) {
   }
 
   const percent = Number(limits.percentUsed) || 0;
-  const alertTone = percent >= 100
-    ? 'border-status-failed/20 bg-status-failed/5 text-status-failed'
-    : percent >= 80
-      ? 'border-status-pending/20 bg-status-pending/10 text-status-pending'
-      : 'border-line bg-canvas text-ink';
-  const progressTone = percent >= 100 ? 'bg-status-failed' : percent >= 80 ? 'bg-status-pending' : 'bg-brand-500';
+  const isExceeded = percent >= 100;
+  const isWarning = percent >= 80;
+  const alert = isExceeded
+    ? { Icon: CircleAlert, className: 'border-status-failed/25 bg-status-failed/5 text-status-failed', message: 'Usage has reached or exceeded your spending limit.' }
+    : isWarning
+      ? { Icon: TriangleAlert, className: 'border-status-pending/25 bg-status-pending/10 text-status-pending', message: 'Usage is at least 80% of your spending limit. Review remaining allowance.' }
+      : { Icon: Info, className: 'border-line bg-canvas text-muted', message: 'Usage is below 80% of your configured spending limit.' };
+  const progressTone = isExceeded ? 'bg-status-failed' : isWarning ? 'bg-status-pending' : 'bg-slate-400';
+  const doughnutColor = isExceeded ? '#dc2626' : isWarning ? '#d97706' : '#94a3b8';
   const money = (value) => `$${Number(value || 0).toFixed(2)}`;
 
   return (
-    <div className={`rounded-xl border p-4 ${alertTone}`}>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div><p className="text-sm font-semibold">Spending limit</p><p className="mt-1 text-2xl font-bold">{money(limits.spent)} <span className="text-sm font-medium opacity-70">of {money(limits.limit)}</span></p></div>
-        <span className="rounded-full bg-white/70 px-3 py-1 text-sm font-bold">{percent}% used</span>
+    <div className="space-y-4">
+      <div className={`flex items-start gap-3 rounded-xl border p-4 ${alert.className}`} role={isWarning ? 'alert' : 'status'}>
+        <alert.Icon size={19} className="mt-0.5 shrink-0" aria-hidden="true" />
+        <p className="text-sm font-semibold">{alert.message}</p>
       </div>
-      <div className="mt-4 h-2.5 overflow-hidden rounded-full bg-white/70" role="progressbar" aria-label="Spending limit used" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(Math.max(percent, 0), 100)}>
-        <div className={`h-full rounded-full ${progressTone}`} style={{ width: `${Math.min(Math.max(percent, 0), 100)}%` }} />
+      <div className="grid gap-4 rounded-xl border border-line bg-canvas p-4 sm:grid-cols-[1fr_auto] sm:items-center">
+        <div>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div><p className="text-sm font-semibold">Spending limit</p><p className="mt-1 text-2xl font-bold">{money(limits.spent)} <span className="text-sm font-medium text-muted">of {money(limits.limit)}</span></p></div>
+            <span className="rounded-full bg-white px-3 py-1 text-sm font-bold">{percent}% used</span>
+          </div>
+          <div className="mt-4 h-2.5 overflow-hidden rounded-full bg-white" role="progressbar" aria-label="Spending limit used" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(Math.max(percent, 0), 100)}>
+            <div className={`h-full rounded-full transition-[width] duration-300 ${progressTone}`} style={{ width: `${Math.min(Math.max(percent, 0), 100)}%` }} />
+          </div>
+          <div className="mt-3 flex flex-wrap justify-between gap-2 text-xs text-muted"><span>{isExceeded ? 'Limit reached' : isWarning ? 'Approaching spending limit' : 'Within limit'}</span><span>{money(limits.remaining)} remaining</span></div>
+        </div>
+        <LimitDoughnut percent={percent} color={doughnutColor} />
       </div>
-      <div className="mt-3 flex flex-wrap justify-between gap-2 text-xs"><span>{percent >= 100 ? 'Limit reached' : percent >= 80 ? 'Approaching spending limit' : `${money(limits.remaining)} remaining`}</span><span>{money(limits.remaining)} remaining</span></div>
     </div>
   );
 }
@@ -58,6 +71,11 @@ export function AnalyticsPage() {
 
   const selectRange = (event) => fetchAnalytics(event.target.value, 'day');
   const retry = () => fetchAnalytics(range, 'day');
+  const usageLimitColor = Number(limits?.percentUsed) >= 100
+    ? '#dc2626'
+    : Number(limits?.percentUsed) >= 80
+      ? '#d97706'
+      : '#94a3b8';
 
   return (
     <div className="space-y-6">
@@ -77,7 +95,7 @@ export function AnalyticsPage() {
       <Panel>
         <div className="mb-5"><h3 className="font-bold">Usage over time</h3><p className="mt-1 text-xs text-muted">Daily usage in dollars for the last {range.slice(0, -1)} days</p></div>
         <div className="h-80">
-          {loading && !usage ? <StateMessage title="Loading analytics" message="Gathering your latest usage…" /> : usage?.labels?.length ? <UsageChart usage={usage} /> : !loading && !error && <StateMessage title="No usage data yet" message="Recorded usage events will appear here." />}
+          {loading && !usage ? <StateMessage title="Loading analytics" message="Gathering your latest usage…" /> : usage?.labels?.length ? <UsageChart usage={usage} limit={limits?.limit} limitColor={usageLimitColor} /> : !loading && !error && <StateMessage title="No usage data yet" message="Recorded usage events will appear here." />}
         </div>
       </Panel>
 

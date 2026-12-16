@@ -14,10 +14,12 @@ const initialState = {
 };
 
 let refreshTimer;
+let activeRequestId = 0;
 
 export const useAnalyticsStore = create((set, get) => ({
   ...initialState,
   fetchAnalytics: async (range = get().range, granularity = get().granularity) => {
+    const requestId = ++activeRequestId;
     set({ loading: true, error: null, range, granularity });
     try {
       const params = { range, granularity };
@@ -26,12 +28,13 @@ export const useAnalyticsStore = create((set, get) => ({
         analyticsApi.byResource(),
         analyticsApi.limits(),
       ]);
-      set({ usage, byResource, limits, loading: false });
+      if (requestId === activeRequestId) set({ usage, byResource, limits, loading: false });
     } catch (error) {
-      set({ error: errorMessage(error), loading: false });
+      if (requestId === activeRequestId) set({ error: errorMessage(error), loading: false });
     }
   },
   fetchAll: async () => {
+    const requestId = ++activeRequestId;
     set({ loading: true, error: null });
     try {
       const params = { range: get().range, granularity: get().granularity };
@@ -41,9 +44,9 @@ export const useAnalyticsStore = create((set, get) => ({
         analyticsApi.byResource(),
         analyticsApi.limits(),
       ]);
-      set({ usage, summary, byResource, limits, loading: false });
+      if (requestId === activeRequestId) set({ usage, summary, byResource, limits, loading: false });
     } catch (error) {
-      set({ error: errorMessage(error), loading: false });
+      if (requestId === activeRequestId) set({ error: errorMessage(error), loading: false });
     }
   },
   scheduleRefresh: () => {
@@ -51,6 +54,7 @@ export const useAnalyticsStore = create((set, get) => ({
     refreshTimer = window.setTimeout(() => get().fetchAnalytics(), 300);
   },
   reset: () => {
+    activeRequestId += 1;
     window.clearTimeout(refreshTimer);
     set(initialState);
   },

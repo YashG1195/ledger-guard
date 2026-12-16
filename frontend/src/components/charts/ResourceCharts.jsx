@@ -1,7 +1,7 @@
 import { Bar, Doughnut } from 'react-chartjs-2';
-import { BarElement, CategoryScale, Chart as ChartJS, LinearScale, Tooltip } from 'chart.js';
+import { ArcElement, BarElement, CategoryScale, Chart as ChartJS, LinearScale, Tooltip } from 'chart.js';
 
-ChartJS.register(CategoryScale, LinearScale, BarElement, Tooltip);
+ChartJS.register(CategoryScale, LinearScale, BarElement, ArcElement, Tooltip);
 
 const palette = ['#3478f6', '#16845b', '#d97706', '#8066bc', '#dc2626', '#0e7490', '#db2777'];
 
