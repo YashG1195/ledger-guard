@@ -31,7 +31,7 @@ function SidebarContents({ collapsed = false, onNavigate, onLogout }) {
     <>
       <div className={`flex h-[76px] shrink-0 items-center gap-3 px-5 ${collapsed ? 'md:justify-center md:px-2' : ''}`}>
         <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand-600 text-white">
-          <ShieldCheck size={21} />
+          <ShieldCheck size={21} aria-hidden="true" />
         </div>
         <div className={collapsed ? 'md:hidden' : ''}>
           <p className="font-bold tracking-tight text-ink">LedgerGuard</p>
@@ -56,6 +56,7 @@ function SidebarContents({ collapsed = false, onNavigate, onLogout }) {
         <button
           type="button"
           title={collapsed ? 'Logout' : undefined}
+          aria-label={collapsed ? 'Logout' : undefined}
           onClick={onLogout}
           className={`flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-muted transition hover:bg-status-failed/5 hover:text-status-failed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${collapsed ? 'md:justify-center md:px-0' : ''}`}
         >
@@ -173,7 +174,7 @@ export function AppShell() {
           aria-expanded={!sidebarCollapsed}
           className="absolute -right-3 top-[86px] grid size-7 place-items-center rounded-full border border-line bg-white text-muted shadow-sm transition hover:text-brand-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
         >
-          {sidebarCollapsed ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}
+          {sidebarCollapsed ? <PanelLeftOpen size={15} aria-hidden="true" /> : <PanelLeftClose size={15} aria-hidden="true" />}
         </button>
       </aside>
 
@@ -198,7 +199,7 @@ export function AppShell() {
               onClick={() => setMobileDrawerOpen(false)}
               className="absolute right-4 top-5 z-10 grid size-9 place-items-center rounded-lg text-muted hover:bg-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
             >
-              <X size={19} />
+              <X size={19} aria-hidden="true" />
             </button>
             <SidebarContents onNavigate={() => setMobileDrawerOpen(false)} onLogout={signOut} />
           </aside>
@@ -212,11 +213,10 @@ export function AppShell() {
               type="button"
               aria-label="Open navigation drawer"
               aria-expanded={mobileDrawerOpen}
-              aria-controls="mobile-navigation"
               onClick={() => setMobileDrawerOpen(true)}
               className="grid size-10 shrink-0 place-items-center rounded-xl border border-line text-muted hover:bg-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 md:hidden"
             >
-              <Menu size={19} />
+              <Menu size={19} aria-hidden="true" />
             </button>
             <div className="min-w-0">
               <p className="text-xs font-medium uppercase tracking-[0.16em] text-muted">Workspace</p>
@@ -243,7 +243,7 @@ export function AppShell() {
               </div>
             )}
             <div className="hidden items-center gap-1.5 rounded-full border border-line px-2.5 py-2 text-xs font-medium text-muted lg:flex">
-              <Activity size={14} className="text-status-success" /> Tenant isolated
+              <Activity size={14} className="text-status-success" aria-hidden="true" /> Tenant isolated
             </div>
             <button
               type="button"
@@ -251,7 +251,7 @@ export function AppShell() {
               className="grid size-10 shrink-0 place-items-center rounded-xl text-muted hover:bg-canvas hover:text-status-failed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 md:hidden"
               aria-label="Logout"
             >
-              <LogOut size={18} />
+              <LogOut size={18} aria-hidden="true" />
             </button>
           </div>
         </header>

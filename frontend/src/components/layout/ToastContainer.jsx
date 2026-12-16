@@ -53,7 +53,7 @@ export function ToastContainer() {
               onClick={() => removeToast(toast.id)}
               className="grid size-7 shrink-0 place-items-center rounded-md text-muted hover:bg-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
             >
-              <X size={15} />
+              <X size={15} aria-hidden="true" />
             </button>
           </div>
         );

@@ -8,6 +8,7 @@ import { StateMessage } from '../components/ui/StateMessage.jsx';
 import { UsageChart } from '../components/charts/UsageChart.jsx';
 import { ResourceCharts } from '../components/charts/ResourceCharts.jsx';
 import { LimitDoughnut } from '../components/charts/LimitDoughnut.jsx';
+import { ChartSkeleton, LimitSkeleton, ResourceListSkeleton } from '../components/ui/PageSkeletons.jsx';
 
 const ranges = [
   { value: '7d', label: '7 days' },
@@ -95,18 +96,18 @@ export function AnalyticsPage() {
       <Panel>
         <div className="mb-5"><h3 className="font-bold">Usage over time</h3><p className="mt-1 text-xs text-muted">Daily usage in dollars for the last {range.slice(0, -1)} days</p></div>
         <div className="h-80">
-          {loading && !usage ? <StateMessage title="Loading analytics" message="Gathering your latest usage…" /> : usage?.labels?.length ? <UsageChart usage={usage} limit={limits?.limit} limitColor={usageLimitColor} /> : !loading && !error && <StateMessage title="No usage data yet" message="Recorded usage events will appear here." />}
+          {loading && !usage ? <ChartSkeleton label="Loading usage chart" /> : usage?.labels?.length ? <UsageChart usage={usage} limit={limits?.limit} limitColor={usageLimitColor} /> : !loading && !error && <StateMessage title="No usage data yet" message="Recorded usage events will appear here." />}
         </div>
       </Panel>
 
       <Panel>
         <div className="mb-5"><h3 className="font-bold">Spend by resource</h3><p className="mt-1 text-xs text-muted">Amount and percentage of usage by resource</p></div>
-        {loading && !byResource ? <StateMessage title="Loading resources" message="Loading resource totals…" /> : byResource?.labels?.length ? <ResourceCharts data={byResource} /> : !loading && !error && <StateMessage title="No resource data yet" message="Resource spend will appear once usage is recorded." />}
+        {loading && !byResource ? <ResourceListSkeleton label="Loading resource charts" /> : byResource?.labels?.length ? <ResourceCharts data={byResource} /> : !loading && !error && <StateMessage title="No resource data yet" message="Resource spend will appear once usage is recorded." />}
       </Panel>
 
       <Panel>
         <div className="mb-4"><h3 className="font-bold">Usage limit</h3><p className="mt-1 text-xs text-muted">Current spend and remaining allowance</p></div>
-        {loading && !limits ? <StateMessage title="Loading spending limits" message="Checking your organization’s current usage…" /> : <LimitsPanel limits={limits} />}
+        {loading && !limits ? <LimitSkeleton /> : <LimitsPanel limits={limits} />}
       </Panel>
     </div>
   );

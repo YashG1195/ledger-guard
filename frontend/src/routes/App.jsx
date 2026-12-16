@@ -1,4 +1,4 @@
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Route, Routes } from 'react-router-dom';
 import { AppShell } from '../components/layout/AppShell.jsx';
 import { ProtectedRoute } from './ProtectedRoute.jsx';
 import { Login } from '../pages/Login.jsx';
@@ -6,9 +6,10 @@ import { DashboardPage } from '../pages/DashboardPage.jsx';
 import { LedgerPage } from '../pages/LedgerPage.jsx';
 import { AnalyticsPage } from '../pages/AnalyticsPage.jsx';
 import { NotFoundPage } from '../pages/NotFoundPage.jsx';
+import { ErrorBoundary } from './ErrorBoundary.jsx';
 
 export default function App() {
-  return <Routes>
+  return <ErrorBoundary><Routes>
     <Route path="/login" element={<Login />} />
     <Route element={<ProtectedRoute />}>
       <Route element={<AppShell />}>
@@ -18,5 +19,5 @@ export default function App() {
       </Route>
     </Route>
     <Route path="*" element={<NotFoundPage />} />
-  </Routes>;
+  </Routes></ErrorBoundary>;
 }

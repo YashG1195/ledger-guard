@@ -10,7 +10,7 @@ export function Badge({ status, children, className = '' }) {
   const normalizedStatus = String(status || '').toLowerCase().replaceAll('-', '_');
   const label = children || String(status || 'Unknown').replaceAll('_', ' ');
   return (
-    <span className={`inline-flex max-w-full items-center rounded-full px-2.5 py-1 text-xs font-semibold capitalize ${statusClasses[normalizedStatus] || 'bg-canvas text-muted'} ${className}`}>
+    <span role="status" aria-label={`Status: ${label}`} className={`inline-flex max-w-full items-center rounded-full px-2.5 py-1 text-xs font-semibold capitalize ${statusClasses[normalizedStatus] || 'bg-canvas text-muted'} ${className}`}>
       {label}
     </span>
   );
